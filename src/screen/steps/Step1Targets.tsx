@@ -25,6 +25,7 @@ import {
   contractCardLabel,
   droppedSummary,
   emailMode,
+  emptyTargetsMessage,
   excludeChipVariant,
   isBouncedTarget,
   isRefunded,
@@ -471,11 +472,7 @@ export function Step1Targets({
                 ) : visibleTargets.length === 0 ? (
                   <tr>
                     <td colSpan={emailShown ? 10 : 9} className="px-3 py-10 text-center text-wedly-sub text-wedly-muted break-keep">
-                      {search.trim()
-                        ? "검색어와 맞는 고객이 없어요. 다른 말로 찾아 보세요."
-                        : loadedOnce
-                          ? "이 담당자의 계약 고객이 없어요. 담당을 바꿔 보세요."
-                          : "잠시만요, 대상을 불러오고 있어요."}
+                      {emptyTargetsMessage({ search, loadedOnce, lockedToMe })}
                     </td>
                   </tr>
                 ) : (

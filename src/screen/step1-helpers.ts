@@ -211,6 +211,20 @@ export function managerControl(lock: ManagerLock): "loading" | "locked" | "picke
   return lock ? "locked" : "picker";
 }
 
+/** 받을 분 목록이 비어 있을 때 표시하는 안내 문구 — 담당이 잠긴 파트너 앱에서는 변경 불가 사유를 그대로 알린다. */
+export function emptyTargetsMessage(input: {
+  search: string;
+  loadedOnce: boolean;
+  lockedToMe: ManagerLock;
+}): string {
+  if (input.search.trim()) return "검색어와 맞는 고객이 없어요. 다른 말로 찾아 보세요.";
+  if (!input.loadedOnce) return "잠시만요, 대상을 불러오고 있어요.";
+  if (input.lockedToMe === true) {
+    return "본인 또는 같은 소속으로 배정된 계약 고객이 없어 발송할 수 없어요. 관리자에게 담당 컨설턴트·소속 설정을 확인해 주세요.";
+  }
+  return "이 담당자의 계약 고객이 없어요. 담당을 바꿔 보세요.";
+}
+
 /**
  * 이 줄이 환불 고객인가 — **판정 근거는 환불일 하나뿐이다**(2026-09-04 사장님 확정).
  *

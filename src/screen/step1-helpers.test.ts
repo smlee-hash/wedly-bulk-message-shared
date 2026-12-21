@@ -18,6 +18,7 @@ import {
   contractCardLabel,
   droppedSummary,
   emailMode,
+  emptyTargetsMessage,
   emailTargetCounts,
   excludeChipVariant,
   hiddenPickedCount,
@@ -793,5 +794,32 @@ describe("bouncedNote — 되돌아온 주소와 날짜", () => {
 
   it("칩 글자는 시안 그대로다", () => {
     expect(BOUNCED_CHIP_LABEL).toBe("반송됨 · 주소 확인");
+  });
+});
+
+describe("emptyTargetsMessage — 대상 0건 안내 문구", () => {
+  it("검색어가 있으면 검색 안내를 돌려준다", () => {
+    expect(emptyTargetsMessage({ search: "위들리", loadedOnce: true, lockedToMe: true })).toBe(
+      "검색어와 맞는 고객이 없어요. 다른 말로 찾아 보세요.",
+    );
+  });
+
+  it("아직 불러오기 전이면 대기 안내를 돌려준다", () => {
+    expect(emptyTargetsMessage({ search: "", loadedOnce: false, lockedToMe: true })).toBe(
+      "잠시만요, 대상을 불러오고 있어요.",
+    );
+  });
+
+  it("담당이 잠긴 파트너 앱(lockedToMe=true)에서 0건이면 담당을 바꾸라 하지 않고 실제 이유를 알려 준다", () => {
+    const msg = emptyTargetsMessage({ search: "", loadedOnce: true, lockedToMe: true });
+    expect(msg).not.toContain("담당을 바꿔");
+    expect(msg).toContain("담당 컨설턴트");
+    expect(msg).toContain("소속");
+  });
+
+  it("담당을 고를 수 있는 화면(lockedToMe=false)에서는 기존처럼 담당 변경 안내를 돌려준다", () => {
+    expect(emptyTargetsMessage({ search: "", loadedOnce: true, lockedToMe: false })).toBe(
+      "이 담당자의 계약 고객이 없어요. 담당을 바꿔 보세요.",
+    );
   });
 });
