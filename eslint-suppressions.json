@@ -1,0 +1,38 @@
+{
+  "src/screen/BulkMessageScreen.test.tsx": {
+    "wedly/no-weak-assertion": {
+      "count": 1
+    }
+  },
+  "src/screen/BulkMessageScreen.timeline-modal.test.tsx": {
+    "wedly/no-weak-assertion": {
+      "count": 1
+    },
+    "wedly/require-disable-expiry": {
+      "count": 1
+    },
+    "wedly/require-disable-reason": {
+      "count": 1
+    }
+  },
+  "src/screen/HistoryTimelineModal.test.tsx": {
+    "wedly/no-weak-assertion": {
+      "count": 1
+    }
+  },
+  "src/screen/history-helpers.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/screen/steps/Step1Targets.test.tsx": {
+    "wedly/no-weak-assertion": {
+      "count": 3
+    }
+  },
+  "src/screen/useBulkState.ts": {
+    "no-unsafe-finally": {
+      "count": 1
+    }
+  }
+}
