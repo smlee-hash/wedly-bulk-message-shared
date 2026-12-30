@@ -8,7 +8,9 @@ import {
   CONVERT_DEBOUNCE_MS,
   CONVERT_INCOMPLETE_MESSAGE,
   EMAIL_FROM_ADDRESS,
+  EMAIL_STALE_NOTE,
   EMAIL_STEP2_NOTE,
+  emailStale,
   EMAIL_SUBJECT_CHIP,
   EMAIL_TEST_SEND_NOTE,
   FILL_MAX_LEN,
@@ -661,6 +663,15 @@ describe("이메일 2단계 고정 문구", () => {
   it("발신 주소·제목 앞머리는 고정이다", () => {
     expect(EMAIL_FROM_ADDRESS).toBe("cunsulting@wedly.kr");
     expect(EMAIL_SUBJECT_CHIP).toBe("[WEDLY]");
+  });
+
+  it("원문을 고쳤거나 다시 만드는 중이면 지금 이메일은 옛 글이다", () => {
+    expect(emailStale("새 원문입니다", "옛 원문입니다", false)).toBe(true);
+    expect(emailStale("같은 원문", "같은 원문", true)).toBe(true);
+    expect(emailStale(" 같은 원문 ", "같은 원문", false)).toBe(false);
+    // 한 번도 안 만들었으면 「옛 글」이 아니다 — 안내 글이 「원문이 바뀌었어요」로 틀리지 않게.
+    expect(emailStale("처음 쓰는 원문", "", true)).toBe(false);
+    expect(EMAIL_STALE_NOTE).toBe("원문이 바뀌었어요. 이메일 안내문을 다시 만든 뒤에 눌러 주세요");
   });
 
   it("다음 단계 안내·시험 발송 안내가 시안 글자 그대로다", () => {

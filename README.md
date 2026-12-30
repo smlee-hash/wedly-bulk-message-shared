@@ -7,6 +7,7 @@ WEDLY 「문자 및 이메일 발송」 화면과 순수 규칙의 공용 부품
 | 경로 | 내용 |
 |---|---|
 | `src/screen/BulkMessageScreen.tsx` | 3단계 화면(받을 분 고르기 → 안내문 만들기 → 발송 확인) |
+| `src/erp/*` | ERP 새 화면(단계·받은 사람 찾기·보낸 기록·사용 방법). 입구는 `@wedly/bulk-message-shared/erp` 이고, 일루아가 쓰는 위 화면은 바뀌지 않는다 |
 | `src/screen/step{1,2,3}-helpers.ts` | 단계 판정(순수 함수) |
 | `src/rules/checks.ts` · `notice-category.ts` | 안내문 검사·안내 내용 분류(순수 규칙 — 서버도 쓴다) |
 | `src/ui/*` | 화면이 쓰는 기본 부품 사본(WEDLY 디자인 토큰만 사용) |
@@ -16,7 +17,10 @@ WEDLY 「문자 및 이메일 발송」 화면과 순수 규칙의 공용 부품
 화면은 **상대 주소만** 부른다 — 어느 앱에 올려도 그 앱의 통로로 간다.
 
 - `POST /api/bulk-message/targets` · `convert` · `test-send` · `send`
-- `GET /api/bulk-message/jobs/[id]`
+- `POST /api/bulk-message/convert-email` · `preview-email` · `test-send-email` (이메일)
+- `GET /api/bulk-message/jobs/[id]` · `POST /api/bulk-message/jobs/[id]/stop` · `resume`
+- `GET /api/bulk-message/history` (`?company=<업체 키>` 를 주면 그 업체가 받은 것만)
+- `GET /api/bulk-message/history/jobs/[id]` · `mail` · `timeline`
 - `GET /api/auth/me`
 
 앱은 이 주소들을 자기 서버에 열어 두기만 하면 된다.
@@ -50,6 +54,18 @@ export default function Page() {
   return <BulkMessageScreen />;
 }
 ```
+
+ERP 새 화면은 입구가 따로 있다. 서버 주소와 보내는 규칙은 위 화면과 같다.
+
+```tsx
+import { ErpBulkMessageScreen } from "@wedly/bulk-message-shared/erp";
+```
+
+| 넘기는 값 | 하는 일 | 안 주면 |
+| --- | --- | --- |
+| `renderHead` | 탭을 앱의 화면 머리에 끼운다 | 화면 안에 탭을 그린다 |
+| `onOpenCompany(rowId)` | 업체명을 누르면 업체 상세를 연다 | 업체명은 글자로만 보인다 |
+| `onDirtyChange(dirty)` | 떠나면 사라질 글이 생기거나 없어질 때 알린다 | 앱이 나가기 전에 묻지 못한다 |
 
 순수 규칙만 필요하면(서버 라우트 등) `@wedly/bulk-message-shared/rules` 를 쓴다.
 

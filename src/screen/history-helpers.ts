@@ -55,6 +55,8 @@ export interface HistoryCompanyRow {
   count: number;
   lastReceivedAt: string | null;
   lastSignal: string;
+  /** 고객 자료의 줄 번호 — 업체 상세를 열 때 쓴다. 옛 서버 답이나 줄 번호 없는 기록에는 없다. */
+  sourceRowId?: string;
 }
 
 /**

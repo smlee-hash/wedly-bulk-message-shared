@@ -1,0 +1,96 @@
+// ERP 새 화면이 쓰는 글과 작은 순수 함수. 자료·발송 판단은 여기서 새로 만들지 않는다.
+
+import { detectAdWords } from "../rules";
+import { channelBadges, formatHistoryTime, type HistoryChannel } from "../screen/history-helpers";
+import { applyFillsToBody, bodyToText } from "../screen/step2-helpers";
+import { emailMode } from "../screen/step1-helpers";
+import type { useBulkState } from "../screen/useBulkState";
+
+export type Bulk = ReturnType<typeof useBulkState>;
+
+/** 2단계에서 단계를 옮겨도 남아야 하는 화면 쪽 기억. */
+export interface ComposeMemory {
+  /** 안내문을 손으로 고쳤거나 채운 뒤 — 다시 만들면 사라지므로 먼저 묻는다. */
+  touched: boolean;
+  setTouched: (on: boolean) => void;
+  /** 빈칸에 적던 값(채우기를 누르기 전). */
+  fills: Record<string, string>;
+  setFill: (key: string, value: string) => void;
+  clearFills: () => void;
+  /** 「받는 사람으로 보기」에서 고른 사람 — 3단계 미리보기도 같은 사람을 본다. */
+  who: string;
+  setWho: (key: string) => void;
+}
+
+export const num = (value: number) => value.toLocaleString("ko-KR");
+export const chatUsed = (s: Bulk) => s.channel !== "email";
+export const mailUsed = (s: Bulk) => emailMode(s.channel);
+
+/** 원문·안내문(이메일이면 제목·미리보기 문구까지)에서 광고로 읽힐 낱말. 서버가 알려 준 것도 합친다. */
+export function adWordsOf(s: Bulk): string[] {
+  const parts = [s.originalText];
+  if (chatUsed(s)) parts.push(s.composedText);
+  if (mailUsed(s) && s.emailBody) {
+    const shown = applyFillsToBody({ ...s.emailBody, subject: s.emailSubject, preheader: s.emailPreheader }, s.emailFilled);
+    parts.push(s.emailSubject, s.emailPreheader, bodyToText(shown));
+  }
+  return [...new Set([...detectAdWords(parts.join("\n")), ...s.adWords])];
+}
+
+/** 아직 안 채운 [확인 필요] 표식 — 채팅·이메일 따로. */
+export function blanksOf(s: Bulk): { chat: string[]; mail: string[] } {
+  return {
+    chat: chatUsed(s) ? s.remainingMarkers : [],
+    mail: mailUsed(s) ? s.emailFillMarkers.filter((marker) => !(s.emailFilled[marker] ?? "").trim()) : [],
+  };
+}
+
+export const MAIL_TEST_NOTE = "시험 발송에는 개인화 값이 들어가지 않습니다. 이름이 바뀐 모습은 「받는 사람으로 보기」로 확인해 주십시오.";
+
+export type TabId = "send" | "history" | "manual";
+
+export const TABS: readonly { id: TabId; label: string }[] = [
+  { id: "send", label: "보내기" },
+  { id: "history", label: "보낸 기록" },
+  { id: "manual", label: "사용 방법" },
+];
+
+export const STEP_NAMES = ["받을 분 고르기", "안내문 만들기", "발송 확인"] as const;
+
+/** 원문 글자 한도 — 서버 변환 통로가 받는 길이(지금 화면의 4000 과 같은 값). */
+export const ORIGINAL_MAX_LEN = 4000;
+
+export const SAMPLE_ORIGINAL = "필요한 서류를 보내 주셔야 합니다. 사업자등록증과 재무제표입니다.";
+
+/** 서버가 준 못 보내는 까닭 가운데 하나를 고른다(수신 거부 > 번호 > 반송 > 이메일). */
+const REASON_ORDER = ["수신거부", "번호 없음", "중복 번호", "중복 주소", "반송됨", "이메일 없음", "범위 밖", "제외"];
+const REASON_RENAME: Record<string, string> = { 수신거부: "수신 거부", 반송됨: "메일 반송됨" };
+
+export function whyNot(reason: string): string {
+  const parts = reason.split(" · ").map((part) => part.trim()).filter(Boolean);
+  const first = REASON_ORDER.find((name) => parts.includes(name)) ?? parts[0] ?? "제외";
+  return REASON_RENAME[first] ?? first;
+}
+
+/** 「기한을」「요일을」 — 끝 글자 받침에 맞춘다. 한글이 아니면 「을(를)」. */
+export function withObjectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (Number.isNaN(code) || code < 0 || code > 11171) return `${word}을(를)`;
+  return `${word}${code % 28 === 0 ? "를" : "을"}`;
+}
+
+/** 서버가 시험 발송 하루 한도를 넘겼다고 알리면 그 숫자를 시안 글로 바꿔 보인다. */
+export function testLimitMessage(error: string): string {
+  const found = /시험 발송은 하루 (\d+)건까지/.exec(error);
+  return found ? `시험 발송은 하루 ${found[1]}번까지입니다.` : error;
+}
+
+/** 모르는 값은 화면에서 「-」 한 가지로 보인다(기록 쪽 함수는 긴 줄표를 준다). */
+export const dash = (text: string) => (text === "\u2014" || !text ? "-" : text);
+export const when = (iso: string | null | undefined) => dash(formatHistoryTime(iso));
+
+/** 시안 「채널」 칸 글. */
+export function channelText(channel: HistoryChannel): string {
+  if (channel === "both") return "둘 다";
+  return channelBadges(channel)[0]?.label ?? "-";
+}

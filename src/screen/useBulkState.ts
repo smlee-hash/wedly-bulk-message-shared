@@ -50,7 +50,9 @@ import {
   ATTACH_TOO_LARGE_NOTICE,
   CONVERT_DEBOUNCE_MS,
   CONVERT_INCOMPLETE_MESSAGE,
+  EMAIL_STALE_NOTE,
   EMAIL_STEP2_NOTE,
+  emailStale,
   MIN_ORIGINAL_LEN,
   PREVIEW_DEBOUNCE_MS,
   allFillsComplete,
@@ -318,6 +320,8 @@ export function useBulkState() {
    *  나타나면 「고를 수 있나 보다」로 읽는다.
    */
   const [lockedToMe, setLockedToMe] = useState<ManagerLock>(null);
+  /** 오늘 남은 시험 발송 횟수(알림톡·이메일이 같은 몫) — 서버가 안 알려 주면 null. */
+  const [testLeft, setTestLeft] = useState<{ cap: number; left: number } | null>(null);
   const [search, setSearch] = useState("");
   const [targets, setTargets] = useState<Target[]>([]);
   /**
@@ -372,6 +376,11 @@ export function useBulkState() {
       setKnownManagers((prev) => mergeManagerNames(prev, incoming));
       // ★응답 덩어리를 통째로 넘긴다 — 「lockedToMe 칸이 없음」과 「false」를 함수가 구분해야 한다.
       setLockedToMe((prev) => nextManagerLock(prev, { ok: true, data: j.data }));
+      // ★두 숫자가 다 실려 있을 때만 갱신한다 — 배포 교체 중 옛 서버가 답해도 직전 값을 지우지 않는다.
+      const rawTestSend = j.data?.testSend;
+      if (typeof rawTestSend?.cap === "number" && typeof rawTestSend?.left === "number") {
+        setTestLeft({ cap: rawTestSend.cap, left: rawTestSend.left });
+      }
       // ★단가는 응답에 **객체로 실려 있을 때만** 갱신한다 — 없으면 직전 값을 그대로 둔다.
       //  배포 교체 중 옛 서버(단가를 안 실어 주던 판)에 걸린 재조회 한 번에 화면 단가가
       //  기본값으로 되돌아가면, 담당자가 보던 금액이 발송 직전에 조용히 바뀐다.
@@ -839,6 +848,8 @@ export function useBulkState() {
       });
       const j = await res.json();
       if (!j.success) throw new Error(j.error);
+      const left = j.data?.left;
+      if (typeof left === "number") setTestLeft((prev) => (prev ? { ...prev, left } : prev));
       setTestDone("보냈어요. 카카오톡 알림톡을 확인해 주세요.");
     } catch (e) {
       setTestError(String((e as Error).message));
@@ -1119,6 +1130,8 @@ export function useBulkState() {
       });
       const j = await res.json();
       if (!j.success) throw new Error(j.error);
+      const left = j.data?.left;
+      if (typeof left === "number") setTestLeft((prev) => (prev ? { ...prev, left } : prev));
       setEmailTestDone("보냈어요. 내 메일함을 확인해 주세요.");
     } catch (e) {
       setEmailTestError(loadErrorText(e, "잠시 후 다시 시도해 주세요."));
@@ -1127,7 +1140,9 @@ export function useBulkState() {
     }
   }, [emailComposedBody, emailAttachments]);
 
-  const emailStepReady = emailReady({
+  // 원문을 고친 직후(다시 만들기 전)에는 옛 원문으로 만든 이메일이 남아 있다 — 그 글로는 못 넘어간다.
+  const emailIsStale = emailStale(originalText, lastEmailOriginal, emailConverting);
+  const emailStepReady = !emailIsStale && emailReady({
     subject: emailSubject,
     adSentences,
     factLock,
@@ -1934,7 +1949,8 @@ export function useBulkState() {
           remainingFillCount: remainingMarkers.length,
         });
   const emailStepBlocking = emailMode(channel) && !emailStepReady;
-  const step2Hint = chatHint || (emailStepBlocking ? EMAIL_STEP2_NOTE : "");
+  const emailStepNote = emailIsStale ? EMAIL_STALE_NOTE : EMAIL_STEP2_NOTE;
+  const step2Hint = chatHint || (emailStepBlocking ? emailStepNote : "");
   const canGo = useCallback(
     (s: Step) => {
       if (s === 1) return !jobId; // 발송을 시작하면 대상을 바꿀 수 없다
@@ -1953,17 +1969,17 @@ export function useBulkState() {
         else alertError("받을 분을 한 명 이상 골라 주세요.");
       } else if (s === 3) {
         if (channel === "email") {
-          if (emailStepBlocking) alertError(EMAIL_STEP2_NOTE);
+          if (emailStepBlocking) alertError(emailStepNote);
           else alertError("받을 분을 한 명 이상 골라 주세요.");
         } else if (!step2ConversionReady) alertError("안내문을 먼저 만들어 주세요.");
         else if (remainingMarkers.length) alertError(`「확인 필요」 표시 ${remainingMarkers.length}곳을 먼저 채워 주세요.`);
         else if (tooLong) alertError(composedLengthNotice(composedText.length));
-        else if (emailStepBlocking) alertError(EMAIL_STEP2_NOTE);
+        else if (emailStepBlocking) alertError(emailStepNote);
         else if (!targetsOk) alertError("받을 분을 한 명 이상 골라 주세요.");
         else alertError("받을 분을 한 명 이상 골라 주세요.");
       } else alertError("발송을 시작한 뒤에는 받을 분을 바꿀 수 없어요.");
     },
-    [canGo, channel, step2ConversionReady, remainingMarkers, alertError, loadingTargets, loadError, tooLong, composedText.length, targetsOk, emailStepBlocking],
+    [canGo, channel, step2ConversionReady, remainingMarkers, alertError, loadingTargets, loadError, tooLong, composedText.length, targetsOk, emailStepBlocking, emailStepNote],
   );
   // ── 그리기 ──────────────────────────────────────────────────
   const noticeCategoryOptions = useMemo(
@@ -1996,6 +2012,8 @@ export function useBulkState() {
     onManagerChange,
     managerOptions,
     lockedToMe,
+    // ERP 새 화면(src/erp)만 쓴다 — 시험 발송 단추에 남은 횟수를 적는다.
+    testLeft,
     search,
     setSearch,
     channel,
@@ -2011,6 +2029,8 @@ export function useBulkState() {
     cancelManualEmail,
     saveManualEmail,
     visibleTargets,
+    // ERP 새 화면(src/erp)이 「둘 다」에서 알림톡이 실제로 갈 인원을 셀 때 쓴다 — 고른 줄의 sendable 은 두 길이 합쳐져 있다.
+    mergedTargets,
     picked,
     droppedPicked,
     setDroppedPicked,
@@ -2094,6 +2114,8 @@ export function useBulkState() {
     previewRecipient,
     emailPreviewTargets,
     nextPreviewRecipient,
+    // ERP 새 화면(src/erp)의 「받는 사람으로 보기」가 이름을 골라 바로 그 사람으로 옮길 때 쓴다.
+    setPreviewIdx,
     emailConverting,
     emailError,
     convertEmail,
