@@ -7,18 +7,21 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { substituteVars } from "../rules";
 import { MAX_RECIPIENTS } from "../screen/limits";
 import { LOADING_TARGETS_HINT } from "../screen/step1-helpers";
-import { EMAIL_SUBJECT_CHIP, applyFillsToBody, bodyToText } from "../screen/step2-helpers";
+import { EMAIL_SUBJECT_CHIP } from "../screen/step2-helpers";
 import { estimateCost } from "../screen/step3-helpers";
 import { keyOf, type Target } from "../screen/useBulkState";
 import { Confirm, PickMenu } from "./controls";
-import { chatUsed, mailUsed, num, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
+import { chatUsed, mailUsed, num, shownMail, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
 import { Bubble, Foot, Hint, Line, Notice, Panel, RING, Sheet } from "./parts";
 
-/** 보내기 단추가 잠긴 까닭 — 잠금 자체는 `sendReady`(지금 화면과 같은 판정)가 정한다. */
+const NO_MAIL_PEOPLE = "이메일을 받을 수 있는 분이 없습니다.";
+
+/** 보내기 단추가 잠긴 까닭 — 잠금은 `sendReady`(지금 화면과 같은 판정)와 「이메일만인데 받을 분 0명」이 정한다. */
 function blockedWhy(s: Bulk): string {
   if (s.loadingTargets) return LOADING_TARGETS_HINT;
   if (s.tooMany) return `한 번에 ${num(MAX_RECIPIENTS)}명까지 보낼 수 있습니다.`;
   if (chatUsed(s) && !s.noticeCategory.trim()) return "「안내 내용」을 골라 주세요.";
+  if (!chatUsed(s) && s.pickedTotals.email === 0) return NO_MAIL_PEOPLE;
   if (mailUsed(s) && s.emailChecksFailed > 0) return `점검에서 안 된 것 ${num(s.emailChecksFailed)}개를 고치면 보낼 수 있습니다.`;
   return "받을 분을 다시 확인해 주세요.";
 }
@@ -27,6 +30,9 @@ export function Step3({ s, memory, chatReach }: { s: Bulk; memory: ComposeMemory
   const chatOn = chatUsed(s);
   const mailOn = mailUsed(s);
   const total = s.selectedCount;
+  // 이메일만 보낼 때는 고른 사람이 아니라 이메일을 받을 수 있는 사람이 받는 인원이다.
+  const people = chatOn ? total : s.pickedTotals.email;
+  const ready = s.sendReady && (chatOn || people > 0);
   const talkCount = chatOn ? s.selected.filter(chatReach).length : 0;
   const mailCount = mailOn ? s.pickedTotals.email : 0;
   const cost = estimateCost(talkCount, s.pricing);
@@ -69,7 +75,7 @@ export function Step3({ s, memory, chatReach }: { s: Bulk; memory: ComposeMemory
               />
             </div>
             <dl className="divide-y divide-separator-border">
-              <Line name="받는 사람">{num(total)}명</Line>
+              <Line name="받는 사람">{num(people)}명</Line>
               <Line name="보내는 이름">
                 {chatOn ? "위들리 공식 채널" : sender}
                 {chatOn && mailOn ? ` · 이메일은 ${sender}` : ""}
@@ -81,7 +87,7 @@ export function Step3({ s, memory, chatReach }: { s: Bulk; memory: ComposeMemory
               </Line>
               {mailOn && (
                 <Line name="이메일 제목">
-                  {EMAIL_SUBJECT_CHIP} {s.emailSubject || "-"}
+                  {EMAIL_SUBJECT_CHIP} {shownMail(s).subject || "-"}
                 </Line>
               )}
               {mailOn && (
@@ -136,24 +142,24 @@ export function Step3({ s, memory, chatReach }: { s: Bulk; memory: ComposeMemory
       </div>
       <Foot>
         <span className="mr-auto min-w-0 break-keep text-body-2-regular text-text-secondary">보낸 뒤에는 취소할 수 없습니다. 이미 받은 분은 자동으로 건너뜁니다.</span>
-        {!s.sendReady && <span className="break-keep text-body-2-medium text-status-orange-text">{blockedWhy(s)}</span>}
+        {!ready && <span className="break-keep text-body-2-medium text-status-orange-text">{blockedWhy(s)}</span>}
         <Button variant="secondary" className="max-sm:h-10" onClick={() => s.goStep(2)}>
           이전 단계
         </Button>
-        <Button variant="primary" leadingIcon={Send} className="max-sm:h-10" disabled={!s.sendReady || s.sending} onClick={() => s.setConfirmOpen(true)}>
-          {num(total)}명에게 발송하기
+        <Button variant="primary" leadingIcon={Send} className="max-sm:h-10" disabled={!ready || s.sending} onClick={() => s.setConfirmOpen(true)}>
+          {num(people)}명에게 발송하기
         </Button>
       </Foot>
       <Confirm
         open={s.confirmOpen}
         title="정말 보낼까요?"
-        yes={`${num(total)}명에게 보내기`}
+        yes={`${num(people)}명에게 보내기`}
         busy={s.sending}
-        blocked={!s.sendReady}
+        blocked={!ready}
         onClose={() => s.setConfirmOpen(false)}
         onYes={s.send}
       >
-        {num(total)}명에게 {withObjectParticle(category || "안내")} 보냅니다. 예상 비용은 {num(cost.alimtalk)}원이고 부가세는 따로입니다. 보낸 뒤에는 되돌릴 수 없습니다.
+        {num(people)}명에게 {withObjectParticle(category || "안내")} 보냅니다. 예상 비용은 {num(cost.alimtalk)}원이고 부가세는 따로입니다. 보낸 뒤에는 되돌릴 수 없습니다.
       </Confirm>
     </>
   );
@@ -169,15 +175,13 @@ function Preview({ s, who }: { s: Bulk; who: string }) {
       </Bubble>
     );
   }
-  const body = s.emailBody
-    ? bodyToText(applyFillsToBody({ ...s.emailBody, subject: s.emailSubject, preheader: s.emailPreheader }, s.emailFilled))
-    : "";
+  const mail = shownMail(s);
   return (
     <Sheet>
       <p className="break-keep text-body-semibold text-text-primary">
-        {EMAIL_SUBJECT_CHIP} {s.emailSubject || "-"}
+        {EMAIL_SUBJECT_CHIP} {mail.subject || "-"}
       </p>
-      <p className="mt-2 whitespace-pre-line break-keep text-body-regular text-text-primary">{named(body)}</p>
+      <p className="mt-2 whitespace-pre-line break-keep text-body-regular text-text-primary">{named(mail.text)}</p>
       <p className="mt-3 border-t border-separator-border pt-2 text-body-2-regular text-text-secondary">메일 수신 설정 바꾸기</p>
     </Sheet>
   );

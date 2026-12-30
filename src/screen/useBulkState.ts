@@ -591,13 +591,15 @@ export function useBulkState() {
       next.delete(key);
       return next;
     });
+    // 이메일을 쓰지 않는 길에서는 주소만 남긴다 — 고른 명단에 담으면 발송 직전 「자동으로 뺐습니다」 경고가 뜬다.
+    if (!emailMode(channel)) return;
     setPicked((prev) => {
       if (prev.has(key)) return prev;
       const next = new Map(prev);
       next.set(key, applyManualEmail(row, { email, persist: edit.persist }));
       return next;
     });
-  }, [manualEdits, mergedTargets]);
+  }, [channel, manualEdits, mergedTargets]);
 
   // ── 2단계: 안내문 ────────────────────────────────────────────
   const [originalText, setOriginalText] = useState("");

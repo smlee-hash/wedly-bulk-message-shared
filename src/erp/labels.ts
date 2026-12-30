@@ -26,16 +26,36 @@ export const num = (value: number) => value.toLocaleString("ko-KR");
 export const chatUsed = (s: Bulk) => s.channel !== "email";
 export const mailUsed = (s: Bulk) => emailMode(s.channel);
 
-/** 원문·안내문(이메일이면 제목·미리보기 문구까지)에서 광고로 읽힐 낱말. 서버가 알려 준 것도 합친다. */
+/** 이메일의 제목·미리보기 문구·본문 — [확인 필요]에 채운 값까지 넣은, 고객이 받는 그대로의 글. */
+export function shownMail(s: Bulk): { subject: string; preheader: string; text: string } {
+  if (!s.emailBody) return { subject: s.emailSubject, preheader: s.emailPreheader, text: "" };
+  const body = applyFillsToBody({ ...s.emailBody, subject: s.emailSubject, preheader: s.emailPreheader }, s.emailFilled);
+  return { subject: body.subject, preheader: body.preheader, text: bodyToText(body) };
+}
+
+/**
+ * 원문과 지금 고른 길의 안내문(이메일이면 제목·미리보기 문구까지)에서 광고로 읽힐 낱말.
+ * 서버가 알려 준 낱말(`s.adWords`)은 합치지 않는다 — 채팅 안내문에서만 뽑은 것이라,
+ * 이메일로 바꾼 뒤에도 옛 낱말이 남아 발송 확인으로 못 간다.
+ */
 export function adWordsOf(s: Bulk): string[] {
   const parts = [s.originalText];
   if (chatUsed(s)) parts.push(s.composedText);
   if (mailUsed(s) && s.emailBody) {
-    const shown = applyFillsToBody({ ...s.emailBody, subject: s.emailSubject, preheader: s.emailPreheader }, s.emailFilled);
-    parts.push(s.emailSubject, s.emailPreheader, bodyToText(shown));
+    const mail = shownMail(s);
+    parts.push(mail.subject, mail.preheader, mail.text);
   }
-  return [...new Set([...detectAdWords(parts.join("\n")), ...s.adWords])];
+  return detectAdWords(parts.join("\n"));
 }
+
+/**
+ * 신호 말 — 새 화면에서 「확인」은 알림톡·채팅을 본 것, 「열어 봄」은 이메일이다.
+ * 서버와 공용 함수는 거꾸로 부르고 옛 화면이 그대로 쓰므로, 보여 줄 때만 바꾼다.
+ */
+const SIGNAL_RENAME: Record<string, string> = { 확인함: "열어 봄", "열어 봄": "확인" };
+export const signalText = (label: string) => SIGNAL_RENAME[label] ?? label;
+
+export const MAIL_OPENED_NOTE = "이메일의 「열어 봄」은 메일 안의 첨부·단추·「브라우저에서 보기」를 누른 분만 셉니다.";
 
 /** 아직 안 채운 [확인 필요] 표식 — 채팅·이메일 따로. */
 export function blanksOf(s: Bulk): { chat: string[]; mail: string[] } {

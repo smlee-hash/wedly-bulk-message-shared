@@ -20,7 +20,7 @@ import {
 import { Choice } from "./controls";
 import { CompanyDetail, JobDetail } from "./HistoryDetail";
 import { MailDialog } from "./HistoryDialogs";
-import { channelText, num, when, type Bulk } from "./labels";
+import { MAIL_OPENED_NOTE, channelText, num, signalText, when, type Bulk } from "./labels";
 import { Empty, Hint, Notice, Sheet } from "./parts";
 import { CELL_BUTTON, CardList, CardRow, DataTable, ROW_OPEN, TD, TD_NOWRAP, TD_NUM, Waiting } from "./table";
 
@@ -98,7 +98,7 @@ function Jobs({ s, rows }: { s: Bulk; rows: readonly HistoryJobRow[] }) {
           />
         ))}
       </CardList>
-      <Hint>줄을 누르면 받은 분별 신호가 열립니다. 「도착·열어 봄·반송」은 이메일, 「확인」은 알림톡·채팅 숫자이고, 안 쓴 길은 「-」로 둡니다.</Hint>
+      <Hint>줄을 누르면 받은 분별 신호가 열립니다. 「도착·열어 봄·반송」은 이메일, 「확인」은 알림톡·채팅 숫자이고, 안 쓴 길은 「-」로 둡니다. {MAIL_OPENED_NOTE}</Hint>
     </>
   );
 }
@@ -138,7 +138,7 @@ function Companies({ rows, onPick, onOpenCompany }: {
               </Button>
             </td>
             <td className={TD_NOWRAP}>{when(company.lastReceivedAt)}</td>
-            <td className={TD_NOWRAP}>{signalBadge(company.lastSignal)?.label ?? "-"}</td>
+            <td className={TD_NOWRAP}>{signalText(signalBadge(company.lastSignal)?.label ?? "-")}</td>
           </tr>
         ))}
       </DataTable>
@@ -147,7 +147,7 @@ function Companies({ rows, onPick, onOpenCompany }: {
           <CardRow
             key={company.key}
             name={company.companyName || "-"}
-            sub={`받은 안내 ${num(company.count)}건 · ${signalBadge(company.lastSignal)?.label ?? "-"}`}
+            sub={`받은 안내 ${num(company.count)}건 · ${signalText(signalBadge(company.lastSignal)?.label ?? "-")}`}
             value={when(company.lastReceivedAt)}
             onOpen={() => open(company)}
           >

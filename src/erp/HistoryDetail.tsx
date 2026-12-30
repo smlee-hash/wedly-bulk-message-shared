@@ -21,13 +21,13 @@ import {
   type HistoryCompanyItem,
   type HistoryJobRecipient,
 } from "../screen/history-helpers";
-import { channelText, dash, num, when, type Bulk } from "./labels";
+import { channelText, dash, num, signalText, when, type Bulk } from "./labels";
 import { BADGE_TONE, Empty, Hint, Pill, RING, Sheet } from "./parts";
 import { CardList, CardRow, DataTable, ROW, TD, TD_NOWRAP, Waiting } from "./table";
 
 function Signal({ badge }: { badge: HistoryBadge | null }) {
   if (!badge) return <span className="text-text-secondary">-</span>;
-  return <Pill tone={BADGE_TONE[badge.variant] ?? "gray"}>{badge.label}</Pill>;
+  return <Pill tone={BADGE_TONE[badge.variant] ?? "gray"}>{signalText(badge.label)}</Pill>;
 }
 
 function DetailHead({ title, meta, right }: { title: string; meta: string; right?: ReactNode }) {

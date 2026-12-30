@@ -7,7 +7,6 @@ import { Button } from "@wedly/ui-shared/design/button";
 import { ProgressBar } from "@wedly/ui-shared/design/progress";
 import { timelineButton } from "../screen/history-helpers";
 import {
-  HEADLINE_CANCELLED,
   HEADLINE_DONE,
   HEADLINE_RUNNING,
   PROGRESS_LOADING_HEADLINE,
@@ -21,7 +20,7 @@ import {
 } from "../screen/step3-helpers";
 import type { Progress } from "../screen/useBulkState";
 import { Confirm } from "./controls";
-import { chatUsed, mailUsed, num, type Bulk } from "./labels";
+import { chatUsed, mailUsed, num, signalText, type Bulk } from "./labels";
 import { BADGE_TONE, Hint, Notice, Panel, Pill, RING, Sheet } from "./parts";
 
 /** 서울 시각 「10:12:03」. 이 화면에서 보낸 발송에만 값이 있다. */
@@ -43,10 +42,17 @@ export function SendStatus({ s, onRestart }: { s: Bulk; onRestart: () => void })
   const jobChat = progress?.channelChat ?? chatUsed(s);
   const stopped = Boolean(progress?.stopRequested);
   const head = jobMail ? sendHeadline(progress) : progressHeadline(progress?.status);
+  // 중단을 눌렀어도 모두 나갔으면 끝난 발송이다 — 서버는 남은 사람이 0명인 통로만 「done」으로 적는다.
+  const nothingLeft = (!jobChat || progress?.status === "done") && (!jobMail || progress?.emailStatus === "done");
   const state = !progress
     ? "loading"
-    : stopped || head === HEADLINE_CANCELLED
-      ? "stopped"
+    : stopped
+      ? // 중단을 눌러도 서버가 처리 중인 한 사람이 끝날 때까지는 아직 멈춘 것이 아니다.
+        s.sendRunning
+        ? "stopping"
+        : nothingLeft
+          ? "done"
+          : "stopped"
       : head === HEADLINE_RUNNING
         ? "running"
         : head === HEADLINE_DONE
@@ -55,19 +61,23 @@ export function SendStatus({ s, onRestart }: { s: Bulk; onRestart: () => void })
   const titles =
     state === "loading" || !progress
       ? [PROGRESS_LOADING_HEADLINE]
-      : state === "stopped"
-        ? ["발송을 멈췄습니다"]
-        : state === "running"
-          ? ["보내는 중입니다"]
-          : state === "done"
-            ? doneLines(progress, jobChat, jobMail)
-            : ["발송이 멈췄습니다"];
-  // 이메일을 멈춘 작업은 서버가 남은 사람을 「회수」로 세워 두고 이어보내기를 받는다.
-  const resumable = s.canResume || (stopped && !s.sendRunning && jobMail && s.remaining > 0);
+      : state === "stopping"
+        ? ["멈추는 중입니다"]
+        : state === "stopped"
+          ? ["발송을 멈췄습니다"]
+          : state === "running"
+            ? ["보내는 중입니다"]
+            : state === "done"
+              ? doneLines(progress, jobChat, jobMail)
+              : ["발송이 멈췄습니다"];
+  // 이메일을 멈췄거나 오류로 멈춘 작업도, 남은 사람(대기·회수·보내는 중)이 있으면 서버가 이어보내기를 받는다.
+  // `canResume` 은 알림톡·채팅 쪽 상태만 본다.
+  const resumable =
+    !s.sendRunning && (s.canResume || (jobMail && (state === "stopped" || state === "broken") && s.remaining > 0));
   // 알림톡·채팅도 서버가 한 사람마다 중단 표식을 다시 읽으므로 이메일과 똑같이 멈출 수 있다.
   const canStop = Boolean(progress) && !stopped && s.sendRunning;
   const sent = jobChat ? "안내는" : "메일은";
-  const waiting = jobMail ? signalWaitNotice(s.signalWaitMs) : "";
+  const waiting = jobMail ? signalWaitNotice(s.signalWaitMs).replace("도착·확인", "도착·열어 봄") : "";
   const resume = async () => {
     if (resuming) return;
     setResuming(true);
@@ -99,8 +109,8 @@ export function SendStatus({ s, onRestart }: { s: Bulk; onRestart: () => void })
           ))}
         </div>
         {state === "done" && <Hint>보낸 기록에서 도착과 열어 본 것을 확인합니다.</Hint>}
-        {(state === "stopped" || state === "broken") && <Hint>이어서 보내면 이미 받은 분은 자동으로 건너뜁니다.</Hint>}
-        {state === "stopped" && <Hint>아직 안 나간 {sent} 나가지 않습니다. 이미 나간 {sent} 되돌릴 수 없습니다.</Hint>}
+        {resumable && <Hint>이어서 보내면 이미 받은 분은 자동으로 건너뜁니다.</Hint>}
+        {(state === "stopped" || state === "stopping") && <Hint>아직 안 나간 {sent} 나가지 않습니다. 이미 나간 {sent} 되돌릴 수 없습니다.</Hint>}
         {state === "broken" && progress?.error && <Hint>멈춘 까닭: {progress.error}</Hint>}
         {progress && (
           <>
@@ -185,7 +195,7 @@ function Recipients({ s, progress, chat, mail }: { s: Bulk; progress: Progress; 
   const timeline = mail && rows.some((row) => Boolean(row.id));
   return (
     <>
-      {mail && <Hint className="px-1">이메일 신호: 확인함은 메일 안 단추를 누른 것, 도착은 받는 서버까지 간 것, 보냄은 발송 업체가 받은 것, 반송·수신거부는 못 간 것입니다.</Hint>}
+      {mail && <Hint className="px-1">이메일 신호: 열어 봄은 메일 안의 첨부·단추·「브라우저에서 보기」를 누른 것, 도착은 받는 서버까지 간 것, 보냄은 발송 업체가 받은 것, 반송·수신거부는 못 간 것입니다.</Hint>}
       {progress.total > rows.length && (
         <Hint className="px-1">
           받는 분 {num(progress.total)}명 가운데 앞 {num(rows.length)}명만 보여 드립니다.
@@ -221,7 +231,7 @@ function Recipients({ s, progress, chat, mail }: { s: Bulk; progress: Progress; 
                   {chat && <td className={`whitespace-nowrap tabular-nums ${TD}`}>{row.phone || "-"}</td>}
                   {chat && (
                     <td className={`whitespace-nowrap ${TD}`}>
-                      <Pill tone={BADGE_TONE[badge.variant] ?? "gray"}>{badge.label}</Pill>
+                      <Pill tone={BADGE_TONE[badge.variant] ?? "gray"}>{signalText(badge.label)}</Pill>
                     </td>
                   )}
                   {mail && (
@@ -231,7 +241,7 @@ function Recipients({ s, progress, chat, mail }: { s: Bulk; progress: Progress; 
                     </td>
                   )}
                   {mail && (
-                    <td className={`whitespace-nowrap ${TD}`}>{signal ? <Pill tone={BADGE_TONE[signal.variant] ?? "gray"}>{signal.label}</Pill> : "-"}</td>
+                    <td className={`whitespace-nowrap ${TD}`}>{signal ? <Pill tone={BADGE_TONE[signal.variant] ?? "gray"}>{signalText(signal.label)}</Pill> : "-"}</td>
                   )}
                   {timeline && (
                     <td className={`whitespace-nowrap ${TD}`}>

@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { historyEmptyText } from "../../screen/history-helpers";
+import { EMAIL_SUBJECT_CHIP } from "../../screen/step2-helpers";
 import * as erpEntry from "../index";
 
 // ERP 새 화면을 진짜 useBulkState 로 돌리고 통신만 대역으로 바꾼다. 실제 발송은 없다.
@@ -65,9 +66,14 @@ function json(body: unknown, status = 200): Response {
 }
 
 const targetsOk = () => json({ success: true, data: { targets: [TARGET], managers: ["시험담당"], lockedToMe: false } });
-const historyOk = () => json({ success: true, data: { rows: [] } });
+const historyOk: (url: string) => Response = () => json({ success: true, data: { rows: [] } });
 let targetsReply = targetsOk;
 let historyReply = historyOk;
+const companyFail = () => json({ success: false, error: "시험용 실패" }, 500);
+let companyReply = companyFail;
+let jobDetailReply = () => json({ success: true, data: { recipients: [] } });
+let timelineReply = () => json({ success: true, data: { items: [] } });
+let chatReply = CONVERTED;
 let progressReply: Record<string, unknown> = PROGRESS;
 let testSendReply = () => json({ success: true, data: { chatId: "chat-1", alimtalk: true, left: 6 } });
 let testEmailReply = () => json({ success: true, data: { id: "mail-1", to: "tester@example.com", left: 5 } });
@@ -86,20 +92,25 @@ const MAIL_BODY = {
   needs_fill: [],
 };
 
+let mailReply: typeof MAIL_BODY = MAIL_BODY;
+
 const fetchMock = vi.fn(async (...args: [input: RequestInfo | URL, init?: RequestInit]): Promise<Response> => {
   const url = String(args[0]);
   if (url === "/api/auth/me") return json({ name: "시험담당", email: "tester@example.com" });
   if (url === "/api/bulk-message/targets") return targetsReply();
-  if (url === "/api/bulk-message/convert") return json({ success: true, data: { text: CONVERTED } });
-  if (url === "/api/bulk-message/convert-email") return json({ success: true, data: { body: MAIL_BODY, factLock: { ok: true, missing: [], added: [] } } });
+  if (url === "/api/bulk-message/convert") return json({ success: true, data: { text: chatReply } });
+  if (url === "/api/bulk-message/convert-email") return json({ success: true, data: { body: mailReply, factLock: { ok: true, missing: [], added: [] } } });
   if (url === "/api/bulk-message/preview-email") return json({ success: true, data: { html: "<p>미리보기</p>" } });
   if (url === "/api/bulk-message/test-send") return testSendReply();
   if (url === "/api/bulk-message/test-send-email") return testEmailReply();
   if (url === SEND) return json({ success: true, data: { jobId: "job-1", total: 1, chatTotal: 1 } });
   if (url === "/api/bulk-message/jobs/job-1") return json({ success: true, data: progressReply });
   if (url === "/api/bulk-message/jobs/job-1/stop") return json({ success: true, data: { stopped: true } });
-  if (url.startsWith("/api/bulk-message/history?company=")) return json({ success: false, error: "시험용 실패" }, 500);
-  if (url.startsWith("/api/bulk-message/history?")) return historyReply();
+  if (url === "/api/bulk-message/jobs/job-1/resume") return json({ success: true, data: { jobId: "job-1", pending: 2 } });
+  if (url.startsWith("/api/bulk-message/history?company=")) return companyReply();
+  if (url.startsWith("/api/bulk-message/history?")) return historyReply(url);
+  if (url.startsWith("/api/bulk-message/history/jobs/job-9/timeline?")) return timelineReply();
+  if (url === "/api/bulk-message/history/jobs/job-9") return jobDetailReply();
   return json({ success: false, error: "시험에 없는 통로" }, 404);
 });
 
@@ -190,6 +201,11 @@ beforeEach(() => {
   targetsReply = targetsOk;
   historyReply = historyOk;
   progressReply = PROGRESS;
+  companyReply = companyFail;
+  jobDetailReply = () => json({ success: true, data: { recipients: [] } });
+  timelineReply = () => json({ success: true, data: { items: [] } });
+  chatReply = CONVERTED;
+  mailReply = MAIL_BODY;
   testSendReply = () => json({ success: true, data: { chatId: "chat-1", alimtalk: true, left: 6 } });
   testEmailReply = () => json({ success: true, data: { id: "mail-1", to: "tester@example.com", left: 5 } });
   fetchMock.mockClear();
@@ -548,6 +564,360 @@ describe("ERP 새 화면 — 남은 시험 발송 횟수", () => {
     await sendTestMail("시험 발송에 실패했습니다");
     expect(shown()).toContain("시험 발송은 하루 10번까지입니다.");
     expect(shown()).not.toContain("10건까지예요");
+  });
+});
+
+// 2026-12-31 독립 리뷰 지적 — 길을 바꾼 뒤의 광고 낱말, 신호 낱말, 채운 값, 발송 현황, 인원, 직접 입력.
+describe("ERP 새 화면 — 리뷰 지적", () => {
+  const MAIL_TARGET = { ...TARGET, email: "owner@example.com", emailSendable: true, emailExcludeReason: "" };
+  const SECOND = { ...TARGET, rowId: "row-2", companyName: "시험회사 나", phone: "끝자리 0002" };
+  const targetsWith = (...targets: (typeof TARGET)[]) => () =>
+    json({ success: true, data: { targets, managers: ["시험담당"], lockedToMe: false } });
+  const AD_TEXT = "이번 혜택 서류를 이번 주 안에 보내 주세요.";
+  const AT = "2026-12-31T00:00:00.000Z";
+  const PERSON = {
+    id: "r-1",
+    companyName: "시험회사 가",
+    representative: "시험대표",
+    phone: "끝자리 0001",
+    email: "o***@example.com",
+    status: "sent",
+    alimtalkStatus: "sent",
+    viewedAt: null as string | null,
+    emailStatus: "sent",
+    emailSentAt: AT as string | null,
+    emailDeliveredAt: null as string | null,
+    emailViewedAt: null as string | null,
+  };
+  const MAIL_JOB = { ...PROGRESS, channelChat: false, channelEmail: true, status: "done", sent: 0, emailStatus: "done", emailSent: 1 };
+  const mailTest = () => find("button", "내 메일로 시험 발송");
+  const dialogText = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+
+  async function typeInto(selector: string, value: string): Promise<void> {
+    await waitFor(() => document.querySelector(selector) !== null, selector);
+    const input = document.querySelector(selector) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  async function convert(value: string, made: () => boolean): Promise<void> {
+    await waitFor(() => document.querySelector("textarea") !== null, "원문 칸");
+    await typeOriginal(value);
+    await press("button", "안내문으로 바꾸기");
+    await waitFor(made, "만든 안내문");
+  }
+
+  const toConfirm = async () => {
+    await press("button", "발송 확인으로");
+    await waitFor(() => shown().includes("보내기 전에 확인"), "3단계");
+  };
+
+  /** 지금 고른 사람 그대로 이메일 안내문을 만든다. */
+  async function makeMail(): Promise<void> {
+    await press("button", "안내문 만들러 가기");
+    await convert(ORIGINAL, () => mailTest() !== undefined);
+  }
+
+  async function sendMailOnce(): Promise<void> {
+    targetsReply = targetsWith(MAIL_TARGET);
+    await mount();
+    await press('[role="radio"]', "이메일");
+    await clickOn(PICK);
+    await makeMail();
+    await toConfirm();
+    await press("button", "1명에게 발송하기");
+    await press('[role="dialog"] button', "1명에게 보내기");
+    await waitFor(() => callsTo(SEND).length > 0, "발송");
+  }
+
+  /** 고른 분을 검색으로 화면에서 감춘다 — 감춘 분은 고른 명단에 그대로 남는다. */
+  async function hideList(): Promise<void> {
+    targetsReply = targetsWith();
+    await typeInto('input[aria-label="받을 분 찾기"]', "없는 이름");
+    await waitFor(() => document.querySelector(PICK) === null && !shown().includes("불러오는 중"), "빈 목록");
+  }
+
+  it("알림톡에서 광고 낱말이 나온 뒤 이메일로 바꿔 깨끗하게 만들면 발송 확인이 열린다", async () => {
+    targetsReply = targetsWith(MAIL_TARGET);
+    chatReply = AD_TEXT;
+    await mount();
+    await clickOn(PICK);
+    await press("button", "안내문 만들러 가기");
+    await convert("혜택 서류를 이번 주 안에 보내 주세요.", () => find("button", "직접 고치기") !== undefined);
+    expect(shown()).toContain("광고로 읽힐 수 있는 낱말이 있습니다");
+    await backTo("받을 분 고르기");
+    await press('[role="radio"]', "이메일");
+    await makeMail();
+    expect(shown()).not.toContain("광고로 읽힐 수 있는 낱말이 있습니다");
+    await toConfirm();
+  });
+
+  it("알림톡 안내문에 광고 낱말이 있으면 계속 알려 준다", async () => {
+    chatReply = AD_TEXT;
+    await mount();
+    await toStepTwo();
+    await convert(ORIGINAL, () => find("button", "직접 고치기") !== undefined);
+    expect(shown()).toContain("광고로 읽힐 수 있는 낱말이 있습니다");
+    expect(shown()).toContain("혜택. 정보성 안내로 보내려면");
+  });
+
+  const HISTORY_JOB = {
+    id: "job-9",
+    createdAt: AT,
+    finishedAt: null,
+    senderName: "시험담당",
+    senderEmail: "tester@example.com",
+    sourceApp: "erp",
+    channel: "both",
+    title: "서류 안내",
+    status: "done",
+    total: 2,
+    sent: 2,
+    chatViewed: 1,
+    emailSent: 2,
+    delivered: 2,
+    viewed: 1,
+    bounced: 0,
+  };
+  const rowText = (table: string, name: string) =>
+    Array.from(document.querySelectorAll(`table[aria-label="${table}"] tbody tr`)).find((row) => (row.textContent ?? "").includes(name))
+      ?.textContent ?? "";
+
+  async function openJob(): Promise<void> {
+    window.location.hash = "#history";
+    historyReply = () => json({ success: true, data: { rows: [HISTORY_JOB] } });
+    const line = { ...PERSON, chatSignal: "", emailSignal: "", companyKey: "k-1", hasMail: true, eventCount: 2 };
+    jobDetailReply = () =>
+      json({
+        success: true,
+        data: {
+          recipients: [
+            { ...line, id: "r-1", companyName: "메일회사", emailSignal: "확인함" },
+            { ...line, id: "r-2", companyName: "톡회사", chatSignal: "열어 봄" },
+          ],
+        },
+      });
+    await mount();
+    await clickOn('table[aria-label="보낸 일별 기록"] tbody tr');
+    await waitFor(() => rowText("받은 분", "메일회사") !== "", "받은 분");
+  }
+
+  async function openTimeline(): Promise<void> {
+    await press('table[aria-label="받은 분"] button', "기록 2건");
+    await waitFor(() => dialogText().includes("받는 주소"), "흐름 창");
+  }
+
+  it("보낸 일별 표 아래에 이메일의 「열어 봄」이 무엇을 세는지 알린다", async () => {
+    window.location.hash = "#history";
+    historyReply = () => json({ success: true, data: { rows: [HISTORY_JOB] } });
+    await mount();
+    await waitFor(() => rowText("보낸 일별 기록", "서류 안내") !== "", "보낸 줄");
+    expect(shown()).toContain("이메일의 「열어 봄」은 메일 안의 첨부·단추·「브라우저에서 보기」를 누른 분만 셉니다.");
+  });
+
+  it("발송 상세에서 이메일은 「열어 봄」, 알림톡·채팅은 「확인」이다", async () => {
+    await openJob();
+    expect(rowText("받은 분", "메일회사")).toContain("열어 봄");
+    expect(rowText("받은 분", "메일회사")).not.toContain("확인함");
+    expect(rowText("받은 분", "톡회사")).toContain("확인");
+    expect(rowText("받은 분", "톡회사")).not.toContain("열어 봄");
+  });
+
+  it("흐름 창의 기록과 안내도 「열어 봄」이다", async () => {
+    timelineReply = () => json({ success: true, data: { items: [{ at: AT, kind: "viewed", title: "확인함", detail: "" }] } });
+    await openJob();
+    await openTimeline();
+    await waitFor(() => document.querySelector('ol[aria-label="받은 분의 기록"]') !== null, "기록 줄");
+    expect(dialogText()).toContain("열어 봄");
+    expect(dialogText()).not.toContain("확인함");
+    expect(dialogText()).toContain("「열어 봄」은 받은 분이 메일 안의 첨부·단추·「브라우저에서 보기」를 눌렀을 때만 찍힙니다.");
+  });
+
+  it("빈 흐름 창의 안내도 「열어 봄」이다", async () => {
+    await openJob();
+    await openTimeline();
+    await waitFor(() => dialogText().includes("아직 기록이 없어요"), "빈 기록");
+    expect(dialogText()).toContain("도착·열어 봄 신호는");
+  });
+
+  it("업체별 「마지막 신호」도 같은 뜻이다", async () => {
+    window.location.hash = "#history";
+    const company = { representative: "시험대표", phone: "끝자리 0001", email: "o***@example.com", count: 1, lastReceivedAt: AT };
+    historyReply = (url) =>
+      json({
+        success: true,
+        data: {
+          rows: url.includes("mode=companies")
+            ? [
+                { ...company, key: "a", companyName: "메일회사", lastSignal: "확인함" },
+                { ...company, key: "b", companyName: "톡회사", lastSignal: "열어 봄" },
+              ]
+            : [],
+        },
+      });
+    await mount();
+    await press('[role="radio"]', "업체별");
+    await waitFor(() => rowText("업체별 기록", "메일회사") !== "", "업체 줄");
+    expect(rowText("업체별 기록", "메일회사")).toContain("열어 봄");
+    expect(rowText("업체별 기록", "메일회사")).not.toContain("확인함");
+    expect(rowText("업체별 기록", "톡회사")).toContain("확인");
+    expect(rowText("업체별 기록", "톡회사")).not.toContain("열어 봄");
+  });
+
+  it("발송 현황의 받는 분 표도 같은 뜻이다", async () => {
+    progressReply = {
+      ...PROGRESS,
+      channelEmail: true,
+      emailStatus: "done",
+      emailSent: 1,
+      recipients: [{ ...PERSON, viewedAt: AT, emailDeliveredAt: AT, emailViewedAt: AT }],
+    };
+    await mount();
+    await sendOnce();
+    await waitFor(() => rowText("받는 사람별 결과", "시험회사 가") !== "", "받는 분 표");
+    const cells = Array.from(document.querySelectorAll('table[aria-label="받는 사람별 결과"] tbody td')).map((cell) => cell.textContent);
+    expect(cells).toContain("확인");
+    expect(cells).toContain("열어 봄");
+    expect(cells).not.toContain("확인함");
+    expect(shown()).toContain("이메일 신호: 열어 봄은 메일 안의 첨부·단추·「브라우저에서 보기」를 누른 것");
+  });
+
+  it("늦게 오는 신호를 기다리는 글도 「열어 봄」이다", async () => {
+    progressReply = { ...MAIL_JOB, recipients: [PERSON] };
+    await sendMailOnce();
+    await waitFor(() => shown().includes("초 더 기다리는 중"), "기다림");
+    expect(shown()).toContain("도착·열어 봄 신호를");
+  });
+
+  it("채운 [확인 필요] 값이 제목·미리보기 문구에 보이고 그대로 보낸다", async () => {
+    targetsReply = targetsWith(MAIL_TARGET);
+    mailReply = { ...MAIL_BODY, subject: "[확인 필요: 요일]까지 서류 안내", preheader: "[확인 필요: 요일]까지 보내 주세요" };
+    await mount();
+    await press('[role="radio"]', "이메일");
+    await clickOn(PICK);
+    await makeMail();
+    await typeInto('input[placeholder="예: 1월 8일까지"]', "금요일");
+    await press("button", "채우기");
+    const subject = `${EMAIL_SUBJECT_CHIP} 금요일까지 서류 안내`;
+    expect(find("p", subject)?.textContent).toBe(subject);
+    expect(find("p", "금요일까지 보내 주세요")?.textContent).toBe("금요일까지 보내 주세요");
+    await toConfirm();
+    expect(find("dd", subject)?.textContent).toBe(subject);
+    expect(find("p", subject)?.textContent).toBe(subject);
+    await press("button", "1명에게 발송하기");
+    await press('[role="dialog"] button', "1명에게 보내기");
+    await waitFor(() => callsTo(SEND).length > 0, "발송");
+    const body = JSON.parse(String(callsTo(SEND)[0][1]?.body)) as { email: { subject: string; preheader: string } };
+    expect(body.email.subject).toBe("금요일까지 서류 안내");
+    expect(body.email.preheader).toBe("금요일까지 보내 주세요");
+  });
+
+  it("중단을 눌렀지만 아직 보내는 중이면 「멈추는 중입니다」, 멈춘 뒤에 「발송을 멈췄습니다」", async () => {
+    progressReply = { ...PROGRESS, status: "running", total: 3, sent: 1 };
+    await mount();
+    await sendOnce();
+    await press("button", "발송 중단");
+    progressReply = { ...PROGRESS, status: "running", total: 3, sent: 1, stopRequested: true };
+    await press('[role="dialog"] button', "발송 중단");
+    await waitFor(() => shown().includes("멈추는 중입니다"), "멈추는 중");
+    expect(shown()).not.toContain("발송을 멈췄습니다");
+    expect(find("button", "이어보내기")).toBeUndefined();
+    expect(shown()).not.toContain("이어서 보내면");
+    progressReply = { ...PROGRESS, status: "interrupted", total: 3, sent: 1, stopRequested: true };
+    await waitFor(() => shown().includes("발송을 멈췄습니다"), "멈춤");
+    expect(find("button", "이어보내기")?.textContent).toBe("이어보내기");
+    expect(shown()).toContain("이어서 보내면 이미 받은 분은");
+  });
+
+  it("중단이 늦어 모두 나갔으면 끝난 발송으로 보인다", async () => {
+    progressReply = { ...PROGRESS, stopRequested: true };
+    await mount();
+    await sendOnce();
+    await waitFor(() => find("button", "새 발송 시작") !== undefined, "끝");
+    await waitFor(() => shown().includes("보낸 기록에서 도착과") || shown().includes("발송을 멈췄습니다"), "결과 글");
+    expect(shown()).toContain("1명 중 1명에게 보냈습니다");
+    expect(shown()).not.toContain("발송을 멈췄습니다");
+    expect(shown()).not.toContain("이어서 보내면");
+  });
+
+  it("이어보내기 단추가 없으면 이어보내기 글도 없다", async () => {
+    progressReply = { ...PROGRESS, status: "failed", error: "시험용 오류" };
+    await mount();
+    await sendOnce();
+    await waitFor(() => shown().includes("멈춘 까닭: 시험용 오류"), "멈춘 까닭");
+    expect(find("button", "이어보내기")).toBeUndefined();
+    expect(shown()).not.toContain("이어서 보내면");
+  });
+
+  it("이메일만 보낸 발송이 오류로 멈추면 「이어보내기」로 잇는다", async () => {
+    progressReply = { ...MAIL_JOB, total: 3, emailStatus: "interrupted" };
+    await sendMailOnce();
+    await waitFor(() => shown().includes("발송이 멈췄습니다"), "멈춤");
+    expect(shown()).toContain("이어서 보내면 이미 받은 분은");
+    expect(callsTo("/api/bulk-message/jobs/job-1/resume")).toHaveLength(0);
+    await press("button", "이어보내기");
+    expect(callsTo("/api/bulk-message/jobs/job-1/resume")).toHaveLength(1);
+  });
+
+  it("이메일만 보낼 때 3단계 인원은 이메일을 받을 수 있는 분이다", async () => {
+    targetsReply = targetsWith(MAIL_TARGET, SECOND);
+    await mount();
+    await clickOn(PICK);
+    await clickOn('input[aria-label="시험회사 나 고르기"]');
+    await hideList();
+    await press('[role="radio"]', "이메일");
+    await makeMail();
+    await toConfirm();
+    expect(find("dd", "1명")?.textContent).toBe("1명");
+    expect(find("dd", "2명")).toBeUndefined();
+    await press("button", "1명에게 발송하기");
+    await waitFor(() => dialogText().includes("정말 보낼까요?"), "확인 창");
+    expect(dialogText()).toContain("1명에게 안내를 보냅니다.");
+    expect(find('[role="dialog"] button', "1명에게 보내기")?.textContent).toBe("1명에게 보내기");
+  });
+
+  it("이메일을 받을 수 있는 분이 없으면 발송 단추가 잠기고 까닭이 보인다", async () => {
+    await mount();
+    await clickOn(PICK);
+    await hideList();
+    await press('[role="radio"]', "이메일");
+    await makeMail();
+    await toConfirm();
+    expect((find("button", "0명에게 발송하기") as HTMLButtonElement | undefined)?.disabled).toBe(true);
+    expect(shown()).toContain("이메일을 받을 수 있는 분이 없습니다.");
+  });
+
+  /** 그 업체 줄의 「이메일 직접 입력」으로 주소를 넣는다. */
+  async function putMail(company: string, email: string): Promise<void> {
+    const line = () => Array.from(document.querySelectorAll("li")).find((item) => (item.textContent ?? "").includes(company));
+    await waitFor(() => line() !== undefined, company);
+    await act(async () => {
+      Array.from(line()?.querySelectorAll<HTMLElement>("button") ?? []).find((el) => el.textContent === "이메일 직접 입력")?.click();
+    });
+    await typeInto(`input[aria-label="${company} 이메일"]`, email);
+    await press("button", "넣기");
+  }
+  const checked = (company: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${company} 고르기"]`)?.checked;
+
+  it("알림톡만 보낼 때는 직접 넣은 주소만 남기고 고른 명단에 담지 않는다", async () => {
+    targetsReply = targetsWith({ ...TARGET, phone: "", sendable: false, excludeReason: "번호 없음" }, SECOND);
+    await mount();
+    await putMail("시험회사 가", "first@example.com");
+    expect(shown()).toContain("first@example.com");
+    expect(shown()).not.toContain("자동으로 뺐습니다");
+    await putMail("시험회사 나", "second@example.com");
+    expect(shown()).toContain("second@example.com");
+    expect(checked("시험회사 나")).toBe(false);
+  });
+
+  it("이메일을 보내는 길에서는 직접 넣은 분을 고른 명단에 담는다", async () => {
+    await mount();
+    await press('[role="radio"]', "이메일");
+    await putMail("시험회사 가", "first@example.com");
+    expect(checked("시험회사 가")).toBe(true);
   });
 });
 

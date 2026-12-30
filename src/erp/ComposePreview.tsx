@@ -25,7 +25,7 @@ import {
 import { keyOf } from "../screen/useBulkState";
 import { Choice, PickMenu } from "./controls";
 import { MailBodyEditor } from "./EmailPanel";
-import { MAIL_TEST_NOTE, adWordsOf, blanksOf, chatUsed, mailUsed, testLimitMessage, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
+import { MAIL_TEST_NOTE, adWordsOf, blanksOf, chatUsed, mailUsed, shownMail, testLimitMessage, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
 import { MailFrame } from "./MailFrame";
 import { Bubble, Empty, Hint, Notice, Panel, Sheet, Tile } from "./parts";
 
@@ -92,6 +92,7 @@ export function ComposePreview({ s, memory }: { s: Bulk; memory: ComposeMemory }
   }, [mailOn, personKey, emailPreviewTargets, setPreviewReal, setPreviewIdx]);
 
   const mailReady = Boolean(s.emailBody);
+  const mail = shownMail(s);
   const made = (chatOn && s.converted) || (mailOn && mailReady);
   const streaming = chatOn && s.converting && s.streamHasChunk;
   const busy = (chatOn && s.converting) || (mailOn && s.emailConverting);
@@ -160,9 +161,9 @@ export function ComposePreview({ s, memory }: { s: Bulk; memory: ComposeMemory }
                   WEDLY {s.myName || "담당자"} &lt;{EMAIL_FROM_ADDRESS}&gt;
                 </p>
                 <p className="break-keep text-body-semibold text-text-primary">
-                  {EMAIL_SUBJECT_CHIP} {s.emailSubject}
+                  {EMAIL_SUBJECT_CHIP} {mail.subject}
                 </p>
-                <Hint>{s.emailPreheader}</Hint>
+                <Hint>{mail.preheader}</Hint>
                 <MailFrame html={s.previewHtml} device={s.previewDevice} loading={s.previewLoading} error={s.previewError} />
                 {s.emailAttachments.length > 0 && (
                   <p className="break-all text-body-2-medium text-text-primary">

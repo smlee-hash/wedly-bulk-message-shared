@@ -11,10 +11,8 @@ import {
   MAIL_EMPTY_TITLE,
   MAIL_EXPIRED_HINT,
   MAIL_EXPIRED_TITLE,
-  TIMELINE_EMPTY_HINT,
   TIMELINE_EMPTY_TITLE,
   TIMELINE_ERROR_TITLE,
-  TIMELINE_VIEWED_NOTE,
   companyMetaLine,
   formatTimelineTime,
   mailModalTitle,
@@ -25,7 +23,7 @@ import {
   type HistoryTimelineState,
   type TimelineTone,
 } from "../screen/history-helpers";
-import { dash, when } from "./labels";
+import { dash, signalText, when } from "./labels";
 import { MailFrame } from "./MailFrame";
 import { Hint, Line, Notice, PHONE_CLOSE, Sheet, Tile, type ScreenIcon, type Tone } from "./parts";
 import { Waiting } from "./table";
@@ -92,6 +90,11 @@ export function MailDialog({ mail, onClose, onRetry }: { mail: HistoryMailState 
   );
 }
 
+// 공용 안내 글(history-helpers)은 옛 화면의 말(「확인함」)이라, 새 화면은 「열어 봄」으로 따로 적는다.
+const EMPTY_HINT = "도착·열어 봄 신호는 보낸 뒤 몇 초~몇 분 지나 들어옵니다. 잠시 뒤 다시 열어 보세요.";
+const OPENED_NOTE =
+  "「열어 봄」은 받은 분이 메일 안의 첨부·단추·「브라우저에서 보기」를 눌렀을 때만 찍힙니다. 메일을 읽기만 하면 「도착」까지만 보입니다.";
+
 function TimelineList({ timeline }: { timeline: HistoryTimelineState }) {
   return (
     <>
@@ -100,14 +103,14 @@ function TimelineList({ timeline }: { timeline: HistoryTimelineState }) {
           <li key={`${item.at}-${item.kind}-${index}`} className="flex items-start gap-3">
             <Tile icon={ICON[String(item.kind).trim()] ?? Clock} tone={TONE[timelineTone(item.kind)]} />
             <div className="min-w-0 flex-1">
-              <p className="break-keep text-body-semibold text-text-primary">{item.title || "-"}</p>
+              <p className="break-keep text-body-semibold text-text-primary">{signalText(item.title) || "-"}</p>
               {item.detail && <p className="mt-0.5 break-keep text-body-2-regular text-text-secondary">{item.detail}</p>}
               <time className="mt-0.5 block text-body-2-regular tabular-nums text-text-secondary">{dash(formatTimelineTime(item.at))}</time>
             </div>
           </li>
         ))}
       </ol>
-      <Hint>{TIMELINE_VIEWED_NOTE}</Hint>
+      <Hint>{OPENED_NOTE}</Hint>
     </>
   );
 }
@@ -141,7 +144,7 @@ export function TimelineDialog({ timeline, onClose, onRetry }: { timeline: Histo
             ) : timeline.loading ? (
               <Waiting />
             ) : timeline.items.length === 0 ? (
-              <Notice title={TIMELINE_EMPTY_TITLE}>{TIMELINE_EMPTY_HINT}</Notice>
+              <Notice title={TIMELINE_EMPTY_TITLE}>{EMPTY_HINT}</Notice>
             ) : (
               <TimelineList timeline={timeline} />
             )}
