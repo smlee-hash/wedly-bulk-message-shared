@@ -231,6 +231,16 @@ export const SUBJECT_SOFT_MAX = 22;
 /** 제목 **서버 상한**. 여기를 넘으면 발송이 잠긴다(3단계 점검). */
 export const SUBJECT_HARD_MAX = 30;
 export const EMAIL_STEP2_NOTE = "[확인 필요]가 다 채워지고 광고 표현이 없어야 다음으로 갈 수 있어요";
+export const EMAIL_STALE_NOTE = "원문이 바뀌었어요. 이메일 안내문을 다시 만든 뒤에 눌러 주세요";
+
+/**
+ * 지금 이메일 글이 옛 원문으로 만든 것인가 — 다시 만드는 중이어도 옛 글이다.
+ * 아직 한 번도 안 만들었으면(`lastConverted` 가 비었으면) 옛 글이 아니라 「없음」이라 false.
+ */
+export function emailStale(originalText: string, lastConverted: string, converting: boolean): boolean {
+  if (!lastConverted.trim()) return false;
+  return converting || originalText.trim() !== lastConverted.trim();
+}
 export const EMAIL_TEST_SEND_NOTE =
   "시험 발송에는 개인화 값이 들어가지 않아요 — 변수 확인은 「실제 수신자로 보기」로";
 /** 첨부 총합 상한(서버 BULK_EMAIL_ATTACH_TOTAL_MAX_BYTES 와 같은 값). */
