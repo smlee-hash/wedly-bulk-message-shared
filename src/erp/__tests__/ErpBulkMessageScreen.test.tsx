@@ -75,6 +75,7 @@ let jobDetailReply = () => json({ success: true, data: { recipients: [] } });
 let timelineReply = () => json({ success: true, data: { items: [] } });
 let chatReply = CONVERTED;
 let progressReply: Record<string, unknown> = PROGRESS;
+let progressGone = false;
 let testSendReply = () => json({ success: true, data: { chatId: "chat-1", alimtalk: true, left: 6 } });
 let testEmailReply = () => json({ success: true, data: { id: "mail-1", to: "tester@example.com", left: 5 } });
 
@@ -104,6 +105,7 @@ const fetchMock = vi.fn(async (...args: [input: RequestInfo | URL, init?: Reques
   if (url === "/api/bulk-message/test-send") return testSendReply();
   if (url === "/api/bulk-message/test-send-email") return testEmailReply();
   if (url === SEND) return json({ success: true, data: { jobId: "job-1", total: 1, chatTotal: 1 } });
+  if (url === "/api/bulk-message/jobs/job-1" && progressGone) return json({ success: false, error: "시험용 없음" }, 404);
   if (url === "/api/bulk-message/jobs/job-1") return json({ success: true, data: progressReply });
   if (url === "/api/bulk-message/jobs/job-1/stop") return json({ success: true, data: { stopped: true } });
   if (url === "/api/bulk-message/jobs/job-1/resume") return json({ success: true, data: { jobId: "job-1", pending: 2 } });
@@ -201,6 +203,7 @@ beforeEach(() => {
   targetsReply = targetsOk;
   historyReply = historyOk;
   progressReply = PROGRESS;
+  progressGone = false;
   companyReply = companyFail;
   jobDetailReply = () => json({ success: true, data: { recipients: [] } });
   timelineReply = () => json({ success: true, data: { items: [] } });
@@ -911,6 +914,84 @@ describe("ERP 새 화면 — 리뷰 지적", () => {
     await putMail("시험회사 나", "second@example.com");
     expect(shown()).toContain("second@example.com");
     expect(checked("시험회사 나")).toBe(false);
+  });
+
+  it("보내는 곳을 바꿔 빠진 분은 되돌리면 다시 골라지고, 알림도 사라진다(BM23)", async () => {
+    targetsReply = targetsWith(TARGET, { ...MAIL_TARGET, rowId: "row-2", companyName: "시험회사 나" });
+    await mount();
+    await clickOn(PICK);
+    await clickOn('input[aria-label="시험회사 나 고르기"]');
+    expect(shown()).toContain("지금 고른 사람 2명");
+    await press('[role="radio"]', "이메일");
+    expect(shown()).toContain("지금 고른 사람 1명");
+    expect(shown()).toContain("1명은 고른 명단에서 자동으로 뺐습니다");
+    await press('[role="radio"]', "알림톡·채팅");
+    expect(shown()).toContain("지금 고른 사람 2명");
+    expect(checked("시험회사 가")).toBe(true);
+    expect(shown()).not.toContain("자동으로 뺐습니다");
+  });
+
+  it("처음부터 고르지 않은 분은 보내는 곳을 오가도 골라지지 않는다", async () => {
+    targetsReply = targetsWith(TARGET, { ...MAIL_TARGET, rowId: "row-2", companyName: "시험회사 나" });
+    await mount();
+    await clickOn('input[aria-label="시험회사 나 고르기"]');
+    await press('[role="radio"]', "이메일");
+    await press('[role="radio"]', "알림톡·채팅");
+    expect(shown()).toContain("지금 고른 사람 1명");
+    expect(checked("시험회사 가")).toBe(false);
+  });
+
+  it("되돌아와 손으로 뺀 분은 보내는 곳을 다시 오가도 골라지지 않는다", async () => {
+    targetsReply = targetsWith(TARGET, { ...MAIL_TARGET, rowId: "row-2", companyName: "시험회사 나" });
+    await mount();
+    await clickOn(PICK);
+    await press('[role="radio"]', "이메일");
+    await press('[role="radio"]', "알림톡·채팅");
+    expect(checked("시험회사 가")).toBe(true);
+    await clickOn(PICK);
+    await press('[role="radio"]', "이메일");
+    await press('[role="radio"]', "알림톡·채팅");
+    expect(checked("시험회사 가")).toBe(false);
+  });
+
+  it("발송을 시작한 뒤에는 빠졌던 분을 다시 담지 않는다", async () => {
+    targetsReply = targetsWith(TARGET, { ...MAIL_TARGET, rowId: "row-2", companyName: "시험회사 나" });
+    progressReply = MAIL_JOB;
+    await mount();
+    await clickOn(PICK);
+    await clickOn('input[aria-label="시험회사 나 고르기"]');
+    await press('[role="radio"]', "이메일");
+    await makeMail();
+    await toConfirm();
+    await press("button", "1명에게 발송하기");
+    await press('[role="dialog"] button', "1명에게 보내기");
+    await waitFor(() => callsTo(SEND).length > 0, "발송");
+    await waitFor(() => find("button", "새 발송 시작") !== undefined, "새 발송 시작");
+    await press("button", "새 발송 시작");
+    await waitFor(() => document.querySelector(PICK) !== null, "받을 분 목록");
+    await press('[role="radio"]', "이메일");
+    await press('[role="radio"]', "알림톡·채팅");
+    expect(shown()).toContain("지금 고른 사람 0명");
+  });
+
+  it("보낸 기록이 사라져 1단계로 돌아와도 보내기 전에 빠졌던 분을 다시 담지 않는다", async () => {
+    targetsReply = targetsWith(TARGET, { ...MAIL_TARGET, rowId: "row-2", companyName: "시험회사 나" });
+    progressGone = true;
+    await mount();
+    await clickOn(PICK);
+    await clickOn('input[aria-label="시험회사 나 고르기"]');
+    await press('[role="radio"]', "이메일");
+    await makeMail();
+    await toConfirm();
+    await press("button", "1명에게 발송하기");
+    await press('[role="dialog"] button', "1명에게 보내기");
+    await waitFor(() => callsTo(SEND).length > 0, "발송");
+    await waitFor(() => document.querySelector(PICK) !== null, "받을 분 목록");
+    await press('[role="radio"]', "알림톡·채팅");
+    // 보낸 분(나)은 명단에 남고, 보내기 전에 빠진 분(가)만 돌아오지 않는다.
+    expect(shown()).toContain("지금 고른 사람 1명");
+    expect(checked("시험회사 나")).toBe(true);
+    expect(checked("시험회사 가")).toBe(false);
   });
 
   it("이메일을 보내는 길에서는 직접 넣은 분을 고른 명단에 담는다", async () => {

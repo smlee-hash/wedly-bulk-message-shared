@@ -27,6 +27,7 @@ import {
   mergeDropped,
   pickedCounts,
   reconcilePicked,
+  repickForChannel,
   sendableForChannel,
   sourceBadgeOf,
   sourceCounts,
@@ -470,6 +471,80 @@ function er(over: Partial<ChannelTarget & { rowId: string }> = {}) {
     ...over,
   };
 }
+
+describe("repickForChannel — 보내는 곳을 되돌리면 빠졌던 분을 다시 담는다(BM23)", () => {
+  const phoneOnly = (rowId: string, over: Partial<ChannelTarget> = {}) =>
+    er({ rowId, email: "", emailSendable: false, emailExcludeReason: "이메일 없음", ...over });
+  type Row = ReturnType<typeof er>;
+  const list = (...rows: Row[]) => rows.map((row) => ({ key: row.rowId, row }));
+  const none = new Map<string, Row>();
+  const dropped = (...keys: string[]) => keys.map((key) => ({ key, reason: "이메일 없음" }));
+  const go = (previous: BulkChannel, channel: BulkChannel) => ({ channel, previous, changed: true });
+
+  it("이메일로 바꾸며 빠진 분을 기억했다가 알림톡으로 되돌리면 다시 담는다", () => {
+    const rows = list(phoneOnly("a"), er({ rowId: "b" }));
+    const away = repickForChannel(new Map([["b", rows[1].row]]), none, rows, dropped("a"), go("chat", "email"));
+    expect([...away.picked.keys()]).toEqual(["b"]);
+    expect([...away.parked.keys()]).toEqual(["a"]);
+    const back = repickForChannel(away.picked, away.parked, rows, [], go("email", "chat"));
+    expect([...back.picked.keys()].sort()).toEqual(["a", "b"]);
+    expect(back.parked.size).toBe(0);
+  });
+
+  it("「둘 다」를 거쳐도 보낼 수 있게 되는 때에 다시 담는다", () => {
+    const rows = list(phoneOnly("a"));
+    const away = repickForChannel(none, none, rows, dropped("a"), go("chat", "email"));
+    expect([...repickForChannel(none, away.parked, rows, [], go("email", "both")).picked.keys()]).toEqual(["a"]);
+  });
+
+  it("찾기로 가려진 분도 그 길로 되돌리면 다시 담는다 — 가려진 것과 못 보내는 것은 다르다", () => {
+    const away = repickForChannel(none, none, list(phoneOnly("a")), dropped("a"), go("chat", "email"));
+    const back = repickForChannel(none, away.parked, list(er({ rowId: "b" })), [], go("email", "chat"));
+    expect([...back.picked.keys()]).toEqual(["a"]);
+    expect(back.picked.get("a")?.sendable).toBe(true);
+  });
+
+  it("그사이 수신거부한 분은 되돌려도 담지 않는다", () => {
+    const away = repickForChannel(none, none, list(phoneOnly("a")), dropped("a"), go("chat", "email"));
+    const now = list(phoneOnly("a", { sendable: false, excludeReason: "수신거부" }));
+    const back = repickForChannel(none, away.parked, now, [], go("email", "chat"));
+    expect(back.picked.size).toBe(0);
+  });
+
+  it("가려졌다 다시 보이며 빠진 분도, 앞 길로 보낼 수 있으면 기억한다", () => {
+    const rows = list(phoneOnly("a"));
+    const reload = repickForChannel(none, none, rows, dropped("a"), { channel: "email", previous: "chat", changed: false });
+    expect(reload.picked.size).toBe(0);
+    expect([...repickForChannel(none, reload.parked, rows, [], go("email", "chat")).picked.keys()]).toEqual(["a"]);
+  });
+
+  it("보내는 곳을 바꾼 적이 없이 빠진 분(수신거부 등)은 기억하지 않는다", () => {
+    const rows = list(er({ rowId: "a", sendable: false, excludeReason: "수신거부" }));
+    const reload = repickForChannel(none, none, rows, dropped("a"), { channel: "chat", previous: null, changed: false });
+    expect(reload.parked.size).toBe(0);
+  });
+
+  it("목록을 다시 읽는 것만으로는 다시 담지 않는다", () => {
+    const rows = list(er({ rowId: "a" }));
+    const parked = new Map([["a", rows[0].row]]);
+    const same = repickForChannel(none, parked, rows, [], { channel: "email", previous: "chat", changed: false });
+    expect(same.picked.size).toBe(0);
+    expect([...same.parked.keys()]).toEqual(["a"]);
+  });
+
+  it("이미 명단에 있는 분은 지금 줄을 그대로 두고 기억만 지운다", () => {
+    const rows = list(phoneOnly("a"));
+    const mine = new Map([["a", rows[0].row]]);
+    const back = repickForChannel(mine, new Map([["a", rows[0].row]]), rows, [], go("email", "chat"));
+    expect(back.picked).toBe(mine);
+    expect(back.parked.size).toBe(0);
+  });
+
+  it("기억한 분이 없으면 받은 명단을 그대로 돌려준다", () => {
+    const mine = new Map([["b", er({ rowId: "b" })]]);
+    expect(repickForChannel(mine, none, list(er({ rowId: "b" })), [], go("chat", "email")).picked).toBe(mine);
+  });
+});
 
 describe("CHANNEL_OPTIONS · channelNote", () => {
   it("구간 단추 3개의 값·글자가 시안 순서 그대로다", () => {
