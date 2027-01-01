@@ -185,7 +185,7 @@ describe("1단계 이메일 직접 입력", () => {
   it("채널이 바뀌면 고른 명단을 그 기준으로 다시 거른다", () => {
     // 채널마다 「보낼 수 있나」가 달라진다 — 손질을 한 곳에서만 한다(조회·채널 바뀜 둘 다).
     expect(hookSource).toContain("const fixed = reconcilePicked(");
-    expect(hookSource).toContain("}, [visibleTargets]);");
+    expect(hookSource).toContain("}, [visibleTargets, mergedTargets, channel]);");
     expect(hookSource).toContain("targetForChannel(t, channel)");
   });
 });

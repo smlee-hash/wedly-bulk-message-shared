@@ -400,6 +400,40 @@ export function targetForChannel<T extends ChannelTarget>(t: T, channel: BulkCha
   return { ...t, sendable, excludeReason };
 }
 
+/**
+ * 보내는 곳 때문에 빠진 분을 기억해 두었다가, 보낼 수 있는 길로 되돌리면 다시 담는다.
+ *
+ * ★기억하는 것은 **앞 길로는 보낼 수 있던 분**뿐이다. 수신거부처럼 길과 상관없이 막힌 분은 기억하지 않는다.
+ * ★다시 담는 것은 보내는 곳이 **바뀐 때에만**이다(`changed`). 목록을 다시 읽는 것만으로 명단이 늘면 안 된다.
+ * ★`rows` 는 길을 녹이기 전 줄이다 — 한 길로 녹인 줄을 기억하면 다른 길에서 보낼 수 있는지 알 수 없다.
+ * 지금 목록에 없는 분은 기억해 둔 줄로 판단한다(찾기로 가려졌을 뿐이다).
+ */
+export function repickForChannel<T extends ChannelTarget>(
+  picked: Map<string, T>,
+  parked: Map<string, T>,
+  rows: Array<{ key: string; row: T }>,
+  dropped: PickedDrop[],
+  at: { channel: BulkChannel; previous: BulkChannel | null; changed: boolean },
+): { picked: Map<string, T>; parked: Map<string, T> } {
+  // 같은 열쇠가 두 줄이면 먼저 나온 줄을 쓴다(reconcilePicked 와 같다)
+  const byKey = new Map([...rows].reverse().map((item) => [item.key, item.row] as const));
+  const waiting = new Map(parked);
+  for (const { key } of dropped) {
+    const row = byKey.get(key);
+    if (row && at.previous && sendableForChannel(row, at.previous)) waiting.set(key, row);
+  }
+  const nextPicked = new Map(picked);
+  const nextParked = new Map<string, T>();
+  for (const [key, old] of waiting) {
+    if (picked.has(key)) continue;
+    const merged = byKey.get(key) ?? old;
+    const row = targetForChannel(merged, at.channel);
+    if (at.changed && row.sendable) nextPicked.set(key, row);
+    else nextParked.set(key, merged);
+  }
+  return { picked: nextPicked.size === picked.size ? picked : nextPicked, parked: nextParked };
+}
+
 /* ────────────────────── 반송 표식(2026-09-07 2단계) ────────────────────── */
 
 /** 서버 `emailExcludeReason` 열거에 늘어난 값(2026-09-07) — 표식 판정의 정본 글자. */

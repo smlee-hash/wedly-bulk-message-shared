@@ -35,6 +35,7 @@ import {
   normalizeManualEmail,
   pickedCounts,
   reconcilePicked,
+  repickForChannel,
   step1ListPhase,
   targetForChannel,
   uniqueManagers,
@@ -344,6 +345,10 @@ export function useBulkState() {
   /** 조회 응답 안에서 지금 명단을 손보려면 최신 picked 가 필요하다 — 거울 ref 로 읽는다. */
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
+  /** 보내는 곳을 바꾸며 빠진 분 — 되돌리면 다시 담는다. 화면에 그리지 않는 값이라 ref 로 둔다. */
+  const parkedRef = useRef<Map<string, Target>>(new Map());
+  /** 명단 손질이 마지막으로 본 보내는 곳과 그 앞의 보내는 곳. */
+  const channelTrailRef = useRef<{ now: BulkChannel; before: BulkChannel | null }>({ now: DEFAULT_CHANNEL, before: null });
   /** 방금 조회에서 「보낼 수 없게 바뀌어」 명단에서 자동으로 뺀 사람들. 다음 조회에 다시 계산된다. */
   const [droppedPicked, setDroppedPicked] = useState<PickedDrop[]>([]);
   /**
@@ -492,14 +497,26 @@ export function useBulkState() {
       pickedRef.current,
       visibleTargets.map((x) => ({ key: keyOf(x), row: x })),
     );
-    if (fixed.picked !== pickedRef.current) setPicked(fixed.picked);
+    const changed = channelTrailRef.current.now !== channel;
+    if (changed) channelTrailRef.current = { now: channel, before: channelTrailRef.current.now };
+    const back = repickForChannel(
+      fixed.picked,
+      parkedRef.current,
+      mergedTargets.map((x) => ({ key: keyOf(x), row: x })),
+      fixed.dropped,
+      { channel, previous: channelTrailRef.current.before, changed },
+    );
+    const nextPicked = back.picked;
+    parkedRef.current = back.parked;
+    if (nextPicked !== pickedRef.current) setPicked(nextPicked);
     // ★알림은 쌓는다 — 다음 조회가 「누가 왜 빠졌는지」를 지워 버리면 사람이 영영 못 본다.
     //  단 다시 보낼 수 있게 된 사람은 지운다(그 줄엔 「체크가 잠깁니다」가 더 이상 사실이 아니다).
-    const sendableNow = visibleTargets.filter((x) => x.sendable).map(keyOf);
+    const sendableNow = [...visibleTargets.filter((x) => x.sendable).map(keyOf), ...nextPicked.keys()];
     setDroppedPicked((prev) => mergeDropped(prev, fixed.dropped, sendableNow));
-  }, [visibleTargets]);
+  }, [visibleTargets, mergedTargets, channel]);
 
   const toggleOne = useCallback((row: Target) => {
+    parkedRef.current.delete(keyOf(row)); // 손으로 고르거나 뺀 것이 기억보다 먼저다
     setPicked((prev) => {
       const next = new Map(prev);
       const k = keyOf(row);
@@ -510,6 +527,7 @@ export function useBulkState() {
   }, []);
 
   const toggleAll = useCallback(() => {
+    for (const k of visibleKeys) parkedRef.current.delete(k);
     setPicked((prev) => {
       const next = new Map(prev);
       const allOn = visibleKeys.length > 0 && visibleKeys.every((k) => next.has(k));
@@ -1272,6 +1290,7 @@ export function useBulkState() {
       // 옛 응답에는 skipped 가 없다 → null 이면 아래 두 옛 안내가 대신 뜬다.
       setSkipped(skippedNotice(j.data?.skipped));
       setDroppedPicked([]); // 발송이 시작되면 1단계 알림은 제 몫을 다했다
+      parkedRef.current = new Map(); // 보낸 뒤에 길을 바꿔도 빠졌던 분이 저절로 담기지 않게
       setBlockedCount(Number(j.data.blockedCount ?? 0));
       setSendOutOfScopeCount(Number(j.data.outOfScopeCount ?? 0));
       // 발송은 됐지만 알려 둘 일(직접 입력 주소 저장 실패 등) — 조용히 버리지 않는다.
@@ -1475,6 +1494,8 @@ export function useBulkState() {
     setManualEmails(new Map());
     setManualEdits(new Map());
     setDroppedPicked([]);
+    parkedRef.current = new Map();
+    channelTrailRef.current = { now: DEFAULT_CHANNEL, before: null };
     setChannel(DEFAULT_CHANNEL);
 
     // 2단계 — 원문과 만들어 둔 안내문(채팅·이메일 둘 다)
