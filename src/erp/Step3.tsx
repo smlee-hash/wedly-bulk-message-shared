@@ -11,7 +11,7 @@ import { EMAIL_SUBJECT_CHIP } from "../screen/step2-helpers";
 import { estimateCost } from "../screen/step3-helpers";
 import { keyOf, type Target } from "../screen/useBulkState";
 import { Confirm, PickMenu } from "./controls";
-import { chatUsed, mailUsed, num, shownMail, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
+import { chatUsed, checkText, mailUsed, num, shownMail, withObjectParticle, type Bulk, type ComposeMemory } from "./labels";
 import { Bubble, Foot, Hint, Line, Notice, Panel, RING, Sheet } from "./parts";
 
 const NO_MAIL_PEOPLE = "이메일을 받을 수 있는 분이 없습니다.";
@@ -113,25 +113,29 @@ export function Step3({ s, memory, chatReach }: { s: Bulk; memory: ComposeMemory
             <Sheet className="flex flex-col gap-2">
               <p className="text-body-semibold text-text-primary">이메일 보내기 전 점검 {s.emailChecks.length}가지</p>
               <ul className="grid gap-1.5 sm:grid-cols-2">
-                {s.emailChecks.map((item) => (
-                  <li key={item.label} className="flex items-start gap-1.5 break-keep text-body-2-regular text-text-primary">
-                    {item.ok ? (
-                      <Check aria-hidden className="size-4 shrink-0 text-status-positive-text" />
-                    ) : (
-                      <X aria-hidden className="size-4 shrink-0 text-status-negative-text" />
-                    )}
-                    <span className="min-w-0">
-                      {item.ok ? <span className="sr-only">통과 </span> : <span className="text-body-2-semibold text-status-negative-text">안 됨 </span>}
-                      {item.label}
-                      {item.warn && item.note && <span className="block text-status-orange-text">{item.note}</span>}
-                      {!item.ok && (
-                        <button type="button" onClick={() => s.goStep(item.goStep)} className={`block min-h-6 rounded text-body-2-semibold text-text-primary underline max-sm:min-h-10 ${RING}`}>
-                          {item.goStep === 1 ? "1단계에서 고치기" : "2단계에서 고치기"}
-                        </button>
+                {s.emailChecks.map((item) => {
+                  const text = checkText(item.label, s.emailAttachments.length > 0);
+                  return (
+                    <li key={item.label} className="flex items-start gap-1.5 break-keep text-body-2-regular text-text-primary">
+                      {item.ok ? (
+                        <Check aria-hidden className="size-4 shrink-0 text-status-positive-text" />
+                      ) : (
+                        <X aria-hidden className="size-4 shrink-0 text-status-negative-text" />
                       )}
-                    </span>
-                  </li>
-                ))}
+                      <span className="min-w-0">
+                        {item.ok ? <span className="sr-only">통과 </span> : <span className="text-body-2-semibold text-status-negative-text">안 됨 </span>}
+                        {text}
+                        {!item.ok && text !== item.label && <span className="block text-text-secondary">{item.label}</span>}
+                        {item.warn && item.note && <span className="block text-status-orange-text">{item.note}</span>}
+                        {!item.ok && (
+                          <button type="button" onClick={() => s.goStep(item.goStep)} className={`block min-h-6 rounded text-body-2-semibold text-text-primary underline max-sm:min-h-10 ${RING}`}>
+                            {item.goStep === 1 ? "1단계에서 고치기" : "2단계에서 고치기"}
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </Sheet>
           )}
@@ -170,7 +174,7 @@ function Preview({ s, who }: { s: Bulk; who: string }) {
   const named = (text: string) => (person ? substituteVars(text, { representative: person.representative, company: person.companyName }) : text);
   if (chatUsed(s)) {
     return (
-      <Bubble from="위들리" head="새 안내가 도착했습니다">
+      <Bubble from="위들리 채팅" head="새 안내가 도착했습니다">
         {named(s.composedText)}
       </Bubble>
     );

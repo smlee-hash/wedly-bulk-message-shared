@@ -11,7 +11,7 @@ import { displayPhone } from "../screen/bulk-ui";
 import { MANUAL_EMAIL_FORMAT_ERROR, bouncedNote, isBouncedTarget, isRefunded, sourceBadgeOf } from "../screen/step1-helpers";
 import { keyOf, type Target } from "../screen/useBulkState";
 import type { Bulk } from "./labels";
-import { whyNot } from "./labels";
+import { shortDate, whyNot } from "./labels";
 import { Pill, RING } from "./parts";
 
 const EMAIL_ASK = "이메일 주소를 확인해 주세요.";
@@ -115,13 +115,13 @@ export function RecipientRow({ s, target, onOpenCompany }: { s: Bulk; target: Ta
             <span className="max-sm:block">{displayPhone(target)}</span>
             <span className="max-sm:hidden"> · </span>
             <span className="max-sm:block">
-              계약 {target.contractDate || "-"} · {target.statuses.join(", ") || "-"} · {target.manager || "-"}
+              계약 {shortDate(target.contractDate) || "-"} · {target.statuses.join(", ") || "-"} · {target.manager || "-"}
             </span>
           </p>
           <EmailArea s={s} target={target} who={who} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-          {isRefunded(target) && <Pill tone="orange">환불 {target.refundedAt}</Pill>}
+          {isRefunded(target) && <Pill tone="orange">환불 {shortDate(target.refundedAt)}</Pill>}
           {target.sendable ? <Pill tone="green">보낼 수 있음</Pill> : <Pill tone="gray">{whyNot(target.excludeReason)}</Pill>}
         </div>
       </div>

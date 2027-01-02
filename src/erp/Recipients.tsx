@@ -29,21 +29,25 @@ const CHANNELS = CHANNEL_OPTIONS.map((option) => ({ id: option.value, label: opt
 
 function ManagerFilter({ s }: { s: Bulk }) {
   const control = managerControl(s.lockedToMe);
+  if (control === "picker") {
+    const named = s.managerOptions.map((option) => ({ id: option.value, label: option.value === MANAGER_ALL ? "모든 담당" : option.label }));
+    // 따로 붙는 글 없이 단추 하나. 거르지 않을 때만 항목 이름을 보이고, 걸린 거르기는 숨기지 않는다.
+    return (
+      <PickMenu
+        label="담당 컨설턴트"
+        value={s.managerFilter}
+        face={s.managerFilter === MANAGER_ALL ? "담당 컨설턴트" : undefined}
+        options={[...named.filter((option) => option.id === MANAGER_ALL), ...named.filter((option) => option.id !== MANAGER_ALL)]}
+        onPick={s.onManagerChange}
+      />
+    );
+  }
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span className="shrink-0 text-body-2-regular text-text-secondary">담당 컨설턴트</span>
-      {control === "picker" ? (
-        <PickMenu
-          label="담당 컨설턴트"
-          value={s.managerFilter}
-          options={s.managerOptions.map((option) => ({ id: option.value, label: option.value === MANAGER_ALL ? "모든 담당" : option.label }))}
-          onPick={s.onManagerChange}
-        />
-      ) : (
-        <span role="status" className="text-body-2-medium text-text-primary">
-          {control === "locked" ? MANAGER_LOCKED_LABEL : MANAGER_UNKNOWN_LABEL}
-        </span>
-      )}
+      <span role="status" className="text-body-2-medium text-text-primary">
+        {control === "locked" ? MANAGER_LOCKED_LABEL : MANAGER_UNKNOWN_LABEL}
+      </span>
     </div>
   );
 }
@@ -92,10 +96,7 @@ export function Recipients({ s, onOpenCompany }: { s: Bulk; onOpenCompany?: (row
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-body-semibold text-text-primary">보내는 곳</span>
-        <Choice label="보내는 곳" value={s.channel} options={CHANNELS} onPick={s.setChannel} />
-      </div>
+      <Choice label="보내는 곳" value={s.channel} options={CHANNELS} onPick={s.setChannel} />
 
       <Panel
         title={`받을 분 ${ready ? won(counts.contract) : "-"}곳`}
