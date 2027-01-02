@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { historyEmptyText } from "../../screen/history-helpers";
 import { EMAIL_SUBJECT_CHIP } from "../../screen/step2-helpers";
 import * as erpEntry from "../index";
+import * as labels from "../labels";
 
 // ERP 새 화면을 진짜 useBulkState 로 돌리고 통신만 대역으로 바꾼다. 실제 발송은 없다.
 // 고객 값은 모두 지어낸 것이다.
@@ -999,6 +1000,238 @@ describe("ERP 새 화면 — 리뷰 지적", () => {
     await press('[role="radio"]', "이메일");
     await putMail("시험회사 가", "first@example.com");
     expect(checked("시험회사 가")).toBe(true);
+  });
+});
+
+describe("ERP 새 화면 — 승인 시안 모양과 글", () => {
+  const MAIL_TARGET = { ...TARGET, email: "owner@example.com", emailSendable: true, emailExcludeReason: "" };
+  const targetsWith = (targets: object[], lockedToMe = false) => () =>
+    json({ success: true, data: { targets, managers: ["시험담당"], lockedToMe } });
+  /** 이 컴퓨터 시각으로 만든 값 — 어느 시간대에서 돌려도 같은 글이 나온다. */
+  const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
+  const rowOf = (name: string) => Array.from(document.querySelectorAll("li")).find((item) => (item.textContent ?? "").includes(name))?.textContent ?? "";
+  const bubbleFrom = () => document.querySelector('[role="group"][aria-label="고객이 받는 모습"] > p')?.textContent;
+
+  // 해를 붙이는 기준이 「지금」이라 시계를 고정한다(타이머는 진짜 그대로 둔다).
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 11, 28, 12, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  async function toMailConfirm(preheader = MAIL_BODY.preheader): Promise<void> {
+    targetsReply = targetsWith([MAIL_TARGET]);
+    mailReply = { ...MAIL_BODY, preheader };
+    await mount();
+    await press('[role="radio"]', "이메일");
+    await clickOn(PICK);
+    await press("button", "안내문 만들러 가기");
+    await waitFor(() => document.querySelector("textarea") !== null, "원문 칸");
+    await typeOriginal(ORIGINAL);
+    await press("button", "안내문으로 바꾸기");
+    await waitFor(() => find("button", "내 메일로 시험 발송") !== undefined, "만든 안내문");
+    await press("button", "발송 확인으로");
+    await waitFor(() => shown().includes("보내기 전에 확인"), "3단계");
+  }
+
+  const checkLines = () => {
+    const heading = Array.from(document.querySelectorAll("p")).find((el) => (el.textContent ?? "").startsWith("이메일 보내기 전 점검"));
+    return Array.from(heading?.nextElementSibling?.querySelectorAll(":scope > li > span") ?? []);
+  };
+
+  it("BM02 지난 단계 동그라미에는 번호 대신 체크 그림이 있다", async () => {
+    await mount();
+    await toStepTwo();
+    const circles = Array.from(document.querySelectorAll('ol[aria-label="하는 순서"] li')).map((item) =>
+      Array.from(item.querySelectorAll('span[aria-hidden="true"]')).find((el) => el.className.includes("rounded-full")),
+    );
+    expect(circles.map((circle) => circle?.textContent)).toEqual(["", "2", "3"]);
+    expect(circles.map((circle) => Boolean(circle?.querySelector("svg")))).toEqual([true, false, false]);
+  });
+
+  it("BM03 「보내는 곳」은 보이는 글 없이 이름표로만 남는다", async () => {
+    await mount();
+    expect(find("span", "보내는 곳")).toBeUndefined();
+    expect(document.querySelectorAll('[role="radiogroup"][aria-label="보내는 곳"]')).toHaveLength(1);
+  });
+
+  it("BM04 담당 고르기는 단추 하나이고 첫 보기가 「모든 담당」이다", async () => {
+    await mount();
+    const button = () => document.querySelector<HTMLButtonElement>('button[aria-label^="담당 컨설턴트 "]');
+    await waitFor(() => button() !== null, "담당 고르기");
+    // 따로 붙은 글 없이 단추 하나. 이미 걸린 거르기(「내 고객」)는 단추에 그대로 보인다.
+    expect(find("span", "담당 컨설턴트")).toBeUndefined();
+    expect(button()?.textContent).toBe("내 고객");
+    await act(async () => {
+      button()?.click();
+    });
+    await tick();
+    const choices = Array.from(document.querySelectorAll('[role="dialog"][aria-label="담당 컨설턴트"] button')).map((el) => el.textContent);
+    expect(choices).toEqual(["모든 담당", "내 고객", "시험담당"]);
+    await press('[role="dialog"] button', "모든 담당");
+    expect(button()?.textContent).toBe("담당 컨설턴트");
+    expect(button()?.getAttribute("aria-label")).toBe("담당 컨설턴트 모든 담당");
+  });
+
+  it("BM04 내 고객만 보는 분에게는 「담당 컨설턴트」 글과 까닭이 그대로 보인다", async () => {
+    targetsReply = targetsWith([TARGET], true);
+    await mount();
+    await waitFor(() => shown().includes("내 고객만 볼 수 있어요"), "잠금 글");
+    expect(find("span", "담당 컨설턴트")?.textContent).toBe("담당 컨설턴트");
+    expect(document.querySelector('button[aria-label^="담당 컨설턴트 "]')).toBeNull();
+  });
+
+  it("BM05·BM20 올해(한국 날짜)가 아닌 날짜와 때에는 해를 붙인다", () => {
+    const now = new Date("2026-06-15T03:00:00.000Z");
+    expect(labels.shortDate("2026-12-28", now)).toBe("12.28");
+    expect(labels.shortDate("2025-12-28", now)).toBe("2025.12.28");
+    expect(labels.shortDate("2025.1.5", now)).toBe("2025.1.5");
+    expect(labels.shortDate("11월 말", now)).toBe("11월 말");
+    expect(labels.shortDate("", now)).toBe("");
+    expect(labels.when(at(24, 14, 0), now)).toBe("12.24 오후 2:00");
+    expect(labels.when(new Date(2025, 11, 24, 14, 0).toISOString(), now)).toBe("2025.12.24 오후 2:00");
+    expect(labels.when("날짜 아님", now)).toBe("-");
+    expect(labels.when("", now)).toBe("-");
+    expect(labels.when(null, now)).toBe("-");
+  });
+
+  it("BM05·BM20 한국 시각 1월 1일 0시 30분에는 새해를 올해로 본다", () => {
+    // 이 컴퓨터 시간대를 협정 세계시로 두면 같은 순간이 아직 전날이다 — 한국 날짜로 가르는지 본다.
+    vi.stubEnv("TZ", "UTC");
+    const newYear = new Date("2026-12-31T15:30:00.000Z");
+    expect(newYear.getFullYear()).toBe(2026);
+    vi.setSystemTime(newYear);
+    expect(labels.shortDate("2027-01-01")).toBe("1.1");
+    expect(labels.shortDate("2026-12-31")).toBe("2026.12.31");
+    expect(labels.when(new Date(2027, 0, 1, 0, 30).toISOString())).toBe("1.1 오전 12:30");
+    expect(labels.when(new Date(2026, 11, 31, 23, 0).toISOString())).toBe("2026.12.31 오후 11:00");
+  });
+
+  it("BM05 계약·환불 날짜는 「월.일」이고 날짜로 못 읽는 글은 그대로다", async () => {
+    targetsReply = targetsWith([
+      { ...TARGET, refundedAt: "2026-12-28" },
+      { ...TARGET, rowId: "row-2", companyName: "시험회사 나", contractDate: "11월 말", refundedAt: "2026-13-40" },
+      { ...TARGET, rowId: "row-3", companyName: "시험회사 다", contractDate: "" },
+      { ...TARGET, rowId: "row-4", companyName: "시험회사 라", contractDate: "2025-12-01", refundedAt: "2025-12-28" },
+    ]);
+    await mount();
+    await waitFor(() => rowOf("시험회사 다") !== "", "받을 분 줄");
+    expect(rowOf("시험회사 가")).toContain("계약 12.1 · 진행");
+    expect(rowOf("시험회사 가")).toContain("환불 12.28");
+    expect(rowOf("시험회사 나")).toContain("계약 11월 말 · 진행");
+    expect(rowOf("시험회사 나")).toContain("환불 2026-13-40");
+    expect(rowOf("시험회사 다")).toContain("계약 - · 진행");
+    expect(rowOf("시험회사 라")).toContain("계약 2025.12.1 · 진행");
+    expect(rowOf("시험회사 라")).toContain("환불 2025.12.28");
+  });
+
+  it("BM10·BM24 미리보기 말풍선의 보낸 이름은 「위들리 채팅」이다(2·3단계)", async () => {
+    await mount();
+    await toStepTwo();
+    await typeOriginal(ORIGINAL);
+    await press("button", "안내문으로 바꾸기");
+    await waitFor(() => find("button", "직접 고치기") !== undefined, "만든 안내문");
+    expect(bubbleFrom()).toBe("위들리 채팅");
+    await press("button", "발송 확인으로");
+    await waitFor(() => shown().includes("보내기 전에 확인"), "3단계");
+    expect(bubbleFrom()).toBe("위들리 채팅");
+  });
+
+  it("BM12 「직접 고치기」「고치기 끝」 단추에는 그림이 없다", async () => {
+    await mount();
+    await toStepTwo();
+    await typeOriginal(ORIGINAL);
+    await press("button", "안내문으로 바꾸기");
+    await waitFor(() => find("button", "직접 고치기") !== undefined, "만든 안내문");
+    expect(find("button", "직접 고치기")?.querySelector("svg")).toBeNull();
+    await press("button", "직접 고치기");
+    await waitFor(() => find("button", "고치기 끝") !== undefined, "고치는 중");
+    expect(find("button", "고치기 끝")?.querySelector("svg")).toBeNull();
+  });
+
+  it("BM17 이메일 점검 아홉 줄은 시안의 말로 보인다", async () => {
+    await toMailConfirm();
+    expect(checkLines().map((line) => line.textContent)).toEqual(
+      [
+        "제목이 있습니다",
+        "미리보기 문구가 있습니다",
+        "[확인 필요] 빈칸이 없습니다",
+        "사실 내용을 바꾸지 않았습니다",
+        "광고 표현이 없습니다",
+        "깨진 링크가 없습니다",
+        "첨부파일이 없습니다",
+        "수신 설정 링크와 수신 거부 표시가 들어갑니다",
+        "보내는 주소를 확인했습니다",
+      ].map((text) => `통과 ${text}`),
+    );
+  });
+
+  it("BM17 안 된 줄은 까닭이 담긴 원래 글을 아랫글로 남기고 발송은 막힌 채다", async () => {
+    await toMailConfirm("");
+    const failed = checkLines()[1];
+    expect(failed?.textContent).toContain("안 됨 미리보기 문구가 있습니다");
+    expect(failed?.textContent).toContain("미리보기 문구 있음");
+    expect(failed?.textContent).toContain("2단계에서 고치기");
+    expect(checkLines()[0]?.textContent).toBe("통과 제목이 있습니다");
+    expect((find("button", "1명에게 발송하기") as HTMLButtonElement | undefined)?.disabled).toBe(true);
+  });
+
+  const JOB = {
+    id: "job-9",
+    createdAt: at(24, 14, 0),
+    finishedAt: null,
+    senderName: "시험담당",
+    senderEmail: "tester@example.com",
+    sourceApp: "erp",
+    channel: "both",
+    title: "서류 안내",
+    status: "done",
+    total: 2,
+    sent: 2,
+    chatViewed: 1,
+    emailSent: 2,
+    delivered: 2,
+    viewed: 1,
+    bounced: 0,
+  };
+  const cellsOf = (table: string) =>
+    Array.from(document.querySelectorAll(`table[aria-label="${table}"] tbody td`)).map((cell) => cell.textContent);
+
+  it("BM20 보낸 일별 목록·받은 분·흐름 창의 때는 「월.일 오전/오후 시:분」이다", async () => {
+    window.location.hash = "#history";
+    historyReply = () => json({ success: true, data: { rows: [JOB] } });
+    const line = { companyName: "시험회사 가", representative: "시험대표", phone: "끝자리 0001", email: "o***@example.com", status: "sent", chatSignal: "", emailSignal: "", companyKey: "k-1", hasMail: true, eventCount: 2 };
+    jobDetailReply = () =>
+      json({ success: true, data: { recipients: [{ ...line, id: "r-1", emailSentAt: at(24, 12, 0) }, { ...line, id: "r-2", viewedAt: at(25, 0, 5) }] } });
+    timelineReply = () => json({ success: true, data: { items: [], job: { senderName: "시험담당", createdAt: at(24, 14, 0) } } });
+    await mount();
+    await waitFor(() => cellsOf("보낸 일별 기록").length > 0, "보낸 줄");
+    expect(cellsOf("보낸 일별 기록")[0]).toBe("12.24 오후 2:00");
+    await clickOn('table[aria-label="보낸 일별 기록"] tbody tr');
+    await waitFor(() => cellsOf("받은 분").length > 0, "받은 분");
+    expect(cellsOf("받은 분")).toContain("12.24 오후 12:00");
+    expect(cellsOf("받은 분")).toContain("12.25 오전 12:05");
+    const head = Array.from(document.querySelectorAll("h3")).find((el) => el.textContent === "서류 안내");
+    expect(head?.nextElementSibling?.textContent).toMatch(/^12\.24 오후 2:00 · 시험담당 · /);
+    await press('table[aria-label="받은 분"] button', "기록 2건");
+    await waitFor(() => find("dd", "시험담당 · 12.24 오후 2:00") !== undefined, "흐름 창의 보낸 사람 줄");
+  });
+
+  it("BM20 업체별 목록과 받은 안내의 때도 같은 꼴이다", async () => {
+    window.location.hash = "#history";
+    const company = { key: "k-1", companyName: "시험회사 가", representative: "시험대표", phone: "끝자리 0001", email: "", count: 1, lastReceivedAt: at(18, 10, 30), lastSignal: "", sourceRowId: "" };
+    historyReply = (url) => json({ success: true, data: { rows: url.includes("mode=companies") ? [company] : [] } });
+    companyReply = () =>
+      json({ success: true, data: { ...company, bizNo: "", items: [{ jobId: "job-9", createdAt: at(11, 16, 15), title: "결과 안내", channel: "chat", senderName: "시험담당", emailSignal: "", chatSignal: "", emailSource: "", emailError: "", status: "sent", error: "" }] } });
+    await mount();
+    await press('[role="radio"]', "업체별");
+    await waitFor(() => cellsOf("업체별 기록").length > 0, "업체 줄");
+    expect(cellsOf("업체별 기록")).toContain("12.18 오전 10:30");
+    await press("table button", "1건");
+    await waitFor(() => cellsOf("받은 안내").length > 0, "받은 안내");
+    expect(cellsOf("받은 안내")[0]).toBe("12.11 오후 4:15");
   });
 });
 

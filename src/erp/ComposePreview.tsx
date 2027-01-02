@@ -4,7 +4,7 @@
 // 이 파일은 발송을 부르지 않는다(시험 발송은 내 번호·내 메일로만).
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { Check, FileText, Pencil } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { Button } from "@wedly/ui-shared/design/button";
 import { Input } from "@wedly/ui-shared/design/input";
 import { Skeleton } from "@wedly/ui-shared/design/skeleton";
@@ -151,7 +151,7 @@ export function ComposePreview({ s, memory }: { s: Bulk; memory: ComposeMemory }
               (s.converting && !s.streamHasChunk ? (
                 <Converting />
               ) : (
-                s.composedText && <Bubble from="위들리">{marked(chatText)}</Bubble>
+                s.composedText && <Bubble from="위들리 채팅">{marked(chatText)}</Bubble>
               ))}
             {mailOn && s.emailConverting && !mailReady && <Converting />}
             {mailOn && mailReady && (
@@ -216,7 +216,6 @@ export function ComposePreview({ s, memory }: { s: Bulk; memory: ComposeMemory }
                     <Button
                       size="small"
                       variant="secondary"
-                      leadingIcon={editing ? Check : Pencil}
                       className="max-sm:h-10"
                       onClick={() => (chatOn ? s.toggleEditing() : setMailEditing((on) => !on))}
                     >

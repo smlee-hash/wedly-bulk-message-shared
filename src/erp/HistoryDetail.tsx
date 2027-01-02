@@ -13,7 +13,6 @@ import {
   companyJumpKey,
   companyMetaLine,
   emailSourceLabel,
-  jobMetaLine,
   lastSignalAt,
   rowSignalBadge,
   timelineButton,
@@ -21,7 +20,7 @@ import {
   type HistoryCompanyItem,
   type HistoryJobRecipient,
 } from "../screen/history-helpers";
-import { channelText, dash, num, signalText, when, type Bulk } from "./labels";
+import { channelText, dash, jobMeta, num, signalText, when, type Bulk } from "./labels";
 import { BADGE_TONE, Empty, Hint, Pill, RING, Sheet } from "./parts";
 import { CardList, CardRow, DataTable, ROW, TD, TD_NOWRAP, Waiting } from "./table";
 
@@ -81,7 +80,7 @@ export function JobDetail({ s, openCompany }: { s: Bulk; openCompany: (key: stri
 
   return (
     <>
-      <DetailHead title={job.title} meta={jobMetaLine(job)} />
+      <DetailHead title={job.title} meta={jobMeta(job)} />
       {rows.length === 0 ? (
         s.historyError ? null : s.historyLoading ? (
           <Waiting />

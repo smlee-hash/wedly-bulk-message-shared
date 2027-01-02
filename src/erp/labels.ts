@@ -1,9 +1,10 @@
 // ERP 새 화면이 쓰는 글과 작은 순수 함수. 자료·발송 판단은 여기서 새로 만들지 않는다.
 
 import { detectAdWords } from "../rules";
-import { channelBadges, formatHistoryTime, type HistoryChannel } from "../screen/history-helpers";
+import { channelBadges, formatHistoryTime, jobMetaLine, type HistoryChannel } from "../screen/history-helpers";
 import { applyFillsToBody, bodyToText } from "../screen/step2-helpers";
 import { emailMode } from "../screen/step1-helpers";
+import { SUBJECT_CHECK_LABEL } from "../screen/step3-helpers";
 import type { useBulkState } from "../screen/useBulkState";
 
 export type Bulk = ReturnType<typeof useBulkState>;
@@ -107,7 +108,56 @@ export function testLimitMessage(error: string): string {
 
 /** 모르는 값은 화면에서 「-」 한 가지로 보인다(기록 쪽 함수는 긴 줄표를 준다). */
 export const dash = (text: string) => (text === "\u2014" || !text ? "-" : text);
-export const when = (iso: string | null | undefined) => dash(formatHistoryTime(iso));
+
+/** 줄마다 새로 만들면 받는 분이 많을 때 글자를 칠 때마다 늦어진다. 하나를 함께 쓴다. */
+const KOREA_YEAR = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric" });
+
+/** 「12.28」. 올해(한국 날짜)가 아니면 지난해 일이 올해 것처럼 보이지 않게 「2025.12.28」. */
+function dayText(year: string, month: string, day: string, now: Date): string {
+  const thisYear = KOREA_YEAR.format(now);
+  return `${year === thisYear ? "" : `${year}.`}${Number(month)}.${Number(day)}`;
+}
+
+/** 보낸 기록의 때 — 「12.24 오후 2:00」. 시각을 읽는 방식(이 컴퓨터 시각)은 공용 함수 그대로이고 모양만 바꾼다. */
+export function when(iso: string | null | undefined, now = new Date()): string {
+  const full = formatHistoryTime(iso);
+  const found = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(full);
+  if (!found) return dash(full);
+  const [, year, month, day, hour, minute] = found;
+  const h = Number(hour);
+  return `${dayText(year, month, day, now)} ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${minute}`;
+}
+
+/** 발송 한 건의 윗줄 — 공용 글에서 때만 같은 꼴로 바꾼다. */
+export const jobMeta = (job: Parameters<typeof jobMetaLine>[0]) =>
+  jobMetaLine(job).replace(formatHistoryTime(job.createdAt), when(job.createdAt));
+
+/** 계약·환불 날짜를 「12.28」로. 고객 자료에 손으로 적은 글이 올 수 있어, 날짜로 못 읽으면 그대로 보인다. */
+export function shortDate(value: string, now = new Date()): string {
+  const found = /^\s*(\d{4})([-./])(\d{1,2})\2(\d{1,2})\s*$/.exec(value);
+  if (!found) return value;
+  const [, year, , month, day] = found;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  const real = date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
+  return real ? dayText(year, month, day, now) : value;
+}
+
+/** 이메일 점검 줄의 새 화면 말. 통과·안 됨 판정은 공용 함수 그대로이고, 옛 화면의 글은 바꾸지 않는다. */
+const CHECK_TEXT: Record<string, string> = {
+  [SUBJECT_CHECK_LABEL]: "제목이 있습니다",
+  "미리보기 문구 있음": "미리보기 문구가 있습니다",
+  "[확인 필요] 0개": "[확인 필요] 빈칸이 없습니다",
+  "사실 잠금 통과 — 원문의 값이 정리본에 그대로": "사실 내용을 바꾸지 않았습니다",
+  "광고 표현 없음 — 정보성 안내만 보냅니다": "광고 표현이 없습니다",
+  "깨진 링크 0 (변수 든 링크는 「검사 불가」로 표시)": "깨진 링크가 없습니다",
+  "수신 설정 링크·수신거부 머리글 자동 포함": "수신 설정 링크와 수신 거부 표시가 들어갑니다",
+  "발신 도메인 wedly.kr 인증(DKIM·DMARC) 정상": "보내는 주소를 확인했습니다",
+};
+
+export function checkText(label: string, attached: boolean): string {
+  if (label === "첨부는 보관함 링크로 정상") return attached ? "첨부파일을 확인했습니다" : "첨부파일이 없습니다";
+  return CHECK_TEXT[label] ?? label;
+}
 
 /** 시안 「채널」 칸 글. */
 export function channelText(channel: HistoryChannel): string {

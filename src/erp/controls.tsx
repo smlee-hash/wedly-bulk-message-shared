@@ -59,7 +59,7 @@ export function Steps({ names, current, onGo, locked = false }: { names: readonl
                 on ? "bg-accent-500 text-text-white" : done ? "bg-pill-tab-blue-selected-background text-accent-600 dark:text-accent-300" : "bg-background-tertiary-default text-text-secondary",
               )}
             >
-              {step}
+              {done ? <Check className="size-4" aria-hidden /> : step}
             </span>
             <span className={cx("whitespace-nowrap", on ? "text-body-semibold text-text-primary" : "text-body-regular text-text-secondary max-sm:sr-only")}>{name}</span>
           </>
@@ -85,7 +85,7 @@ export function Steps({ names, current, onGo, locked = false }: { names: readonl
   );
 }
 
-export function PickMenu<T extends string>({ label, value, options, onPick, className, empty }: {
+export function PickMenu<T extends string>({ label, value, options, onPick, className, empty, face }: {
   label: string;
   value: T;
   options: readonly { id: T; label: string }[];
@@ -93,6 +93,8 @@ export function PickMenu<T extends string>({ label, value, options, onPick, clas
   className?: string;
   /** 아직 고른 값이 없을 때 보이는 글. */
   empty?: string;
+  /** 단추에 보이는 글만 바꾼다. 이름표는 고른 값을 그대로 말한다. */
+  face?: string;
 }) {
   const [open, setOpen] = useState(false);
   const text = options.find((option) => option.id === value)?.label ?? empty ?? label;
@@ -105,7 +107,7 @@ export function PickMenu<T extends string>({ label, value, options, onPick, clas
           className,
         )}
       >
-        {text}
+        {face ?? text}
         <ChevronDown className="size-4 opacity-70" aria-hidden />
       </DropdownTrigger>
       <DropdownPopover aria-label={label} placement="bottom start" variant="compact" className="min-w-40">
