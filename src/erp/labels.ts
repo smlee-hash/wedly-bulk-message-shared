@@ -109,9 +109,12 @@ export function testLimitMessage(error: string): string {
 /** 모르는 값은 화면에서 「-」 한 가지로 보인다(기록 쪽 함수는 긴 줄표를 준다). */
 export const dash = (text: string) => (text === "\u2014" || !text ? "-" : text);
 
+/** 줄마다 새로 만들면 받는 분이 많을 때 글자를 칠 때마다 늦어진다. 하나를 함께 쓴다. */
+const KOREA_YEAR = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric" });
+
 /** 「12.28」. 올해(한국 날짜)가 아니면 지난해 일이 올해 것처럼 보이지 않게 「2025.12.28」. */
 function dayText(year: string, month: string, day: string, now: Date): string {
-  const thisYear = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric" }).format(now);
+  const thisYear = KOREA_YEAR.format(now);
   return `${year === thisYear ? "" : `${year}.`}${Number(month)}.${Number(day)}`;
 }
 
